@@ -33,8 +33,6 @@ export default function App() {
   const pip = usePictureInPicture();
   const [journal, setJournal] = useState('trace éteinte');
 
-  // Une course se pilote par appuis, jamais par une séquence différée : un `setTimeout` gèle avec
-  // le processus, exactement le cas que ces courses instruisent.
   const prepare = () => {
     void (async () => {
       const path = await unstable_trace.enable();

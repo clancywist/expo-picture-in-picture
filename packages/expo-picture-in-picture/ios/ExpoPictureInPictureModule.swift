@@ -26,7 +26,7 @@ public class ExpoPictureInPictureModule: Module {
 
     AsyncFunction("traceReset") {
       PipTrace.shared.reset()
-    }
+    }.runOnQueue(.main)
 
     AsyncFunction("traceMark") { (message: String) in
       PipTrace.shared.log(message, origin: "j")

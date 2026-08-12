@@ -49,7 +49,6 @@ function EveryProp() {
   return <PictureInPicture {...props} />;
 }
 
-// Seuls `children` sont requis.
 export const minimal = (
   <PictureInPicture>
     <EveryProp />

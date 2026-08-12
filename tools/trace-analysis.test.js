@@ -1,7 +1,6 @@
 const { analyse, formatReport, parseTrace } = require('./trace-analysis');
 
-// Une trace synthétique, écrite comme le device l'écrit : numéro de ligne, montre, monotone,
-// origine, message. Le décalage montre/monotone est nul par défaut — un device éveillé.
+// Le décalage montre/monotone est nul par défaut — un device éveillé.
 function buildTrace(events, { wallOffset = 0 } = {}) {
   const base = 50_523; // 14:02:03 en secondes depuis minuit
   return events
@@ -29,7 +28,6 @@ function sample(n, mono, fields = '') {
 
 const ANCHOR = '/awin=1/avis=1/ahid=0/aw=390/ah=72';
 
-// Une course nominale : trois instruments à 1 Hz, sans trou, close proprement.
 function healthyRun(seconds = 10) {
   const events = [{ mono: 0, msg: 'trace/open/pid=1234/app=com.exemple/os=26.5.2' }];
   events.push({ mono: 0.5, msg: 'run/start/nominale' });
@@ -123,6 +121,26 @@ describe('vivacité des trois instruments', () => {
     const [silence] = analyse(buildTrace(events)).silences;
     expect(silence.instruments).toEqual(['s']);
     expect(silence.label).toMatch(/INSTRUMENT AFFAMÉ/);
+  });
+
+  // Un instrument qui meurt sans jamais revenir ne laisse aucun écart entre deux relevés : sans
+  // borner les séries aux deux bouts de la trace, c'est le silence le plus grave qui passe inaperçu.
+  it('démasque un instrument qui se tait jusqu’à la fin de la trace', () => {
+    const events = healthyRun(20).filter((event) => !/^jstick\/(1[0-9]|20)$/.test(event.msg));
+
+    const [silence] = analyse(buildTrace(events)).silences;
+    expect(silence.instruments).toEqual(['jstick']);
+    expect(silence.label).toMatch(/thread JS bloqué/);
+    expect(Math.round(silence.seconds)).toBe(11);
+  });
+
+  it('relève la condition machine au bord d’un silence, pour ne pas s’en remettre au témoignage', () => {
+    const before = healthyRun(3);
+    before.pop();
+    const after = [sample(4, 64, ANCHOR), { mono: 65, msg: 'run/end/nominale' }];
+
+    const [silence] = analyse(buildTrace([...before, ...after])).silences;
+    expect(silence.environment).toMatchObject({ therm: 'nominal', batt: 90 });
   });
 
   it('sépare un thread JS bloqué d’un thread principal bloqué', () => {

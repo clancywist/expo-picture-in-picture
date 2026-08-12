@@ -30,6 +30,8 @@ npm run ios          # expo run:ios --device
 npm run typecheck
 ```
 
+Tourne en CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+
 [`packages/expo-picture-in-picture/type-tests/surface.tsx`](packages/expo-picture-in-picture/type-tests/surface.tsx)
 monte l'hôte avec toutes ses props, lit l'état et référence l'armement et le désarmement. Chaque
 valeur y est annotée du type attendu, donc un élargissement de la surface casse le build autant
@@ -40,6 +42,8 @@ qu'un rétrécissement. Ce fichier ne s'exécute jamais.
 ```sh
 npm test
 ```
+
+Tourne en CI, avec le seam B. Le seam A n'y tourne pas et ne le peut pas : il exige un device.
 
 Couvre ce qui est réellement du JS et rien d'autre : la dérivation d'`unavailabilityReason`, le nom
 sous lequel le module natif est demandé, et le fait que le config plugin rende la config de l'app

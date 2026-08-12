@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Usage : node tools/analyse-trace.js traces/trace-140203.log
 const fs = require('fs');
 
 const { analyse, formatReport } = require('./trace-analysis');

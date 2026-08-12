@@ -54,7 +54,6 @@ async function disable(): Promise<void> {
   await ExpoPictureInPictureModule.traceDisable();
 }
 
-/** Vide le fichier et remet les compteurs à zéro. À faire avant une course, jamais pendant. */
 async function reset(): Promise<void> {
   jsTicks = 0;
   await ExpoPictureInPictureModule.traceReset();

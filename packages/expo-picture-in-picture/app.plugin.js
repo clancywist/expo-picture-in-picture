@@ -8,10 +8,6 @@
  *
  * Le plugin n'existe que comme point d'ancrage et par convention des modules Expo. Un test vérifie
  * qu'il rend la config inchangée : lui faire écrire une capacité système est une régression.
- *
- * @template T
- * @param {T} config
- * @returns {T}
  */
 function withPictureInPicture(config) {
   return config;

@@ -54,7 +54,12 @@ final class PipTrace {
     let opened = enabled && !alreadyOn
     lock.unlock()
 
-    guard opened else { return }
+    if opened { logHeader() }
+  }
+
+  /// À réécrire après chaque troncature : sans elle la trace perd device, OS et pid, c'est-à-dire
+  /// tout ce qui rattache une course à une machine.
+  private func logHeader() {
     let device = UIDevice.current
     log("trace/open/pid=\(ProcessInfo.processInfo.processIdentifier)"
       + "/app=\(Bundle.main.bundleIdentifier ?? "?")"
@@ -80,6 +85,7 @@ final class PipTrace {
       taps = 0
       lock.unlock()
     }
+    logHeader()
   }
 
   func nextTap() -> Int {
@@ -182,7 +188,6 @@ final class PipTraceSampler {
   private var frames = 0
   private var sampleCount = 0
   private var tickCount = 0
-  private var battery: Float = -1
   private var mainLag: Double = 0
   private var lastCPU = cpuSeconds()
   private var lastAt = CACurrentMediaTime()
@@ -228,16 +233,7 @@ final class PipTraceSampler {
     lock.lock()
     frames += 1
     lastFrameAt = CACurrentMediaTime()
-    let count = frames
     lock.unlock()
-
-    // `batteryLevel` est un accesseur UIKit : il ne se lit que d'ici, et une fois par seconde suffit.
-    if count % 60 == 0 {
-      let level = UIDevice.current.batteryLevel
-      lock.lock()
-      battery = level
-      lock.unlock()
-    }
   }
 
   private func sample() {
@@ -250,7 +246,6 @@ final class PipTraceSampler {
     sampleCount += 1
     let n = sampleCount
     let fps = elapsed > 0 ? Double(frames) / elapsed : 0
-    let batt = battery
     let lag = mainLag
     let frameAge = now - lastFrameAt
     let snapshot = environment
@@ -259,9 +254,9 @@ final class PipTraceSampler {
     lock.unlock()
 
     PipTrace.shared.log(String(
-      format: "s/n=%d/lag=%.0f/fps=%.1f/cpu=%.1f/cpuTotal=%.2f/mem=%.1f/therm=%@/batt=%.0f"
+      format: "s/n=%d/lag=%.0f/fps=%.1f/cpu=%.1f/cpuTotal=%.2f/mem=%.1f/therm=%@"
         + "/frameAge=%.1f/envAge=%.1f",
-      n, lag * 1000, fps, load, cpu, footprintMB(), thermalLabel(), batt * 100,
+      n, lag * 1000, fps, load, cpu, footprintMB(), thermalLabel(),
       frameAge, snapshotAge) + snapshot)
 
     // Un aller-retour vers le thread principal mesure sa saturation directement, là où le compte
@@ -292,11 +287,12 @@ final class PipTraceSampler {
     let app = UIApplication.shared
     let scene = app.connectedScenes.compactMap { $0 as? UIWindowScene }.first
     let environment = String(
-      format: "/bright=%.2f/scene=%d/pdata=%d/lpm=%d",
+      format: "/bright=%.2f/scene=%d/pdata=%d/lpm=%d/batt=%.0f",
       scene?.screen.brightness ?? -1,
       scene?.activationState.rawValue ?? -1,
       app.isProtectedDataAvailable ? 1 : 0,
-      ProcessInfo.processInfo.isLowPowerModeEnabled ? 1 : 0)
+      ProcessInfo.processInfo.isLowPowerModeEnabled ? 1 : 0,
+      UIDevice.current.batteryLevel * 100)
 
     guard let anchor = ExpoPictureInPictureView.current else { return environment + "/awin=-1" }
     guard let window = anchor.window else { return environment + "/awin=0" }

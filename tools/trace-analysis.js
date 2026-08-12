@@ -1,20 +1,5 @@
 // Dépouillement hors ligne d'une trace tirée du device. Le fichier fait foi : ce module ne parle
 // jamais au device, ne suppose aucun réseau, et rend un verdict avant de rendre des chiffres.
-//
-// Les quatre règles de harnais sont inscrites ici, pas seulement dans la doc :
-//
-//  1. Un instrument ne contamine pas sa propre mesure. Trois instruments indépendants écrivent
-//     dans le même fichier — l'échantillonneur sur sa queue dédiée, le tick natif sur le run loop
-//     principal, le tick JS sur le thread JS. Un silence se lit par recoupement : l'échantillonneur
-//     seul muet pendant que les deux autres tiennent est un instrument affamé, et sa mesure de
-//     cette fenêtre ne vaut rien. Sans ce recoupement il laisse une trace d'apparence normale.
-//  2. Le geste de l'opérateur ne change pas la variable mesurée. La géométrie de l'ancre est
-//     relevée à chaque échantillon et tout changement pendant une course est signalé.
-//  3. Aucune séquence à étapes pilotée par un `setTimeout` JS. Seuls les appuis comptent comme
-//     étapes : un pas qui n'a pas été tapé n'apparaît pas dans la chronologie de la course.
-//  4. Toute mesure est bornée au domaine de validité de son canal. Ce canal est un fichier local :
-//     la perte du réseau ne l'affecte pas, mais une trace qui s'arrête sans marqueur de fin ne
-//     distingue pas une app tuée d'une app bloquée, et le rapport le dit au lieu de conclure.
 
 const LINE = /^(\d+) (\d{2}:\d{2}:\d{2}\.\d{3}) +([\d.]+) ([nj]) (.*)$/;
 
@@ -106,20 +91,32 @@ function skippedNumbers(series) {
   return skipped;
 }
 
-function gaps(series) {
+// La série est bornée aux deux bouts de la trace : un instrument qui meurt sans jamais revenir ne
+// laisse aucun écart entre deux relevés, et c'est le silence le plus grave qui passerait inaperçu.
+function gaps(series, bounds) {
+  if (!series.length) return [];
+  const points = [bounds.start, ...series, bounds.end];
+
   const found = [];
-  for (let i = 1; i < series.length; i++) {
-    const seconds = series[i].mono - series[i - 1].mono;
+  for (let i = 1; i < points.length; i++) {
+    const seconds = points[i].mono - points[i - 1].mono;
     if (seconds > SILENCE_SECONDS) {
-      found.push({ from: series[i - 1].mono, to: series[i].mono, fromWall: series[i - 1].wall, toWall: series[i].wall });
+      found.push({
+        from: points[i - 1].mono,
+        to: points[i].mono,
+        fromWall: points[i - 1].wall,
+        toWall: points[i].wall,
+      });
     }
   }
   return found;
 }
 
 // Fusionne les trous de tous les instruments en fenêtres de silence, chacune étiquetée par
-// l'ensemble exact des instruments muets. C'est le recoupement qui démasque un instrument affamé.
-function silenceWindows(instruments) {
+// l'ensemble exact des instruments muets. C'est ce recoupement qui démasque un échantillonneur
+// affamé : muet seul pendant que les deux autres tiennent, il laisserait sans lui une trace
+// d'apparence normale — un faux négatif parfait.
+function silenceWindows(instruments, samples) {
   const all = [];
   for (const [name, data] of Object.entries(instruments)) {
     for (const gap of data.gaps) all.push({ ...gap, name });
@@ -142,6 +139,10 @@ function silenceWindows(instruments) {
 
   return windows.map((window) => {
     const names = [...window.names].sort();
+    // La condition machine au bord du silence vaut mieux que le témoignage de l'opérateur : écran
+    // éteint, device verrouillé et scène en arrière-plan sont les candidats au gel, et ils se
+    // lisent ici ou nulle part.
+    const last = [...samples].reverse().find((sample) => sample.mono <= window.from);
     return {
       from: window.from,
       to: window.to,
@@ -149,6 +150,7 @@ function silenceWindows(instruments) {
       toWall: window.toWall,
       seconds: window.to - window.from,
       instruments: names,
+      environment: last ? last.data : null,
       label: SILENCE_LABELS[names.join(',')] ?? `silence de : ${names.join(', ')}`,
     };
   });
@@ -233,6 +235,9 @@ function regime(run, samples) {
     memoryFrom: mem[0],
     memoryTo: mem[mem.length - 1],
     memorySlopePerMinute: slopePerMinute(group, 'mem'),
+    lagMaxMs: Math.max(...group.map((s) => s.data.lag)),
+    readingAgeMax: Math.max(...group.map((s) => s.data.envAge)),
+    thermal: [...new Set(group.map((s) => s.data.therm))].join(', '),
   };
 }
 
@@ -249,6 +254,11 @@ function analyse(text) {
   if (wallDelta < 0) wallDelta += 86_400;
   const drift = wallDelta - monoSeconds;
 
+  const bounds = {
+    start: { mono: first.mono, wall: first.wall },
+    end: { mono: last.mono, wall: last.wall },
+  };
+
   const instruments = {};
   for (const [name, spec] of Object.entries(INSTRUMENTS)) {
     const series = instrumentSeries(events, spec.match);
@@ -258,7 +268,7 @@ function analyse(text) {
       first: series.length ? series[0].n : null,
       last: series.length ? series[series.length - 1].n : null,
       skipped: skippedNumbers(series),
-      gaps: gaps(series),
+      gaps: gaps(series, bounds),
     };
   }
 
@@ -295,7 +305,7 @@ function analyse(text) {
     },
     runs,
     instruments,
-    silences: silenceWindows(instruments),
+    silences: silenceWindows(instruments, samples),
     anchor: {
       observed: samples.filter((s) => s.data.awin !== undefined).length,
       changes: anchorChanges(
@@ -362,6 +372,13 @@ function formatReport(report) {
   }
   for (const silence of report.silences) {
     out.push(`  ✗ ${silence.fromWall} → ${silence.toWall} (${num(silence.seconds, 0)} s) — ${silence.label}`);
+    const env = silence.environment;
+    if (env) {
+      out.push(
+        `      au bord : écran ${num(env.bright, 2)} · scène ${env.scene} · ` +
+          `données protégées ${env.pdata} · éco d’énergie ${env.lpm} · thermique ${env.therm}`
+      );
+    }
   }
 
   if (!report.anchor.observed) {
@@ -392,7 +409,9 @@ function formatReport(report) {
     out.push(
       `  « ${run.label} » ${run.samples} échantillons sur ${num(run.seconds, 0)} s\n` +
         `      images     médiane ${num(run.fpsMedian)}/s, min ${num(run.fpsMin)}/s\n` +
-        `      CPU        ${num(run.cpuPercent)} % moyen\n` +
+        `      CPU        ${num(run.cpuPercent)} % moyen, thermique ${run.thermal}\n` +
+        `      principal  latence max ${num(run.lagMaxMs, 0)} ms, ` +
+        `relevés UIKit vieillis de ${num(run.readingAgeMax)} s au pire\n` +
         `      mémoire    ${num(run.memoryFrom)} → ${num(run.memoryTo)} MB, ` +
         `pente ${num(run.memorySlopePerMinute, 2)} MB/min`
     );
