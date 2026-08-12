@@ -62,6 +62,16 @@ function subscribe(reader: () => void): () => void {
 }
 
 /**
+ * Le même état, hors de React. Son seul lecteur est la sonde de dev des boucles d'animation, qui n'a
+ * pas d'arbre où vivre : elle partage ainsi l'abonnement natif unique au lieu d'en ouvrir un second.
+ */
+export function watchPipState(listener: (state: PipState) => void): () => void {
+  const stop = subscribe(() => listener(getSnapshot()));
+  listener(getSnapshot());
+  return stop;
+}
+
+/**
  * L'état de la projection, lisible **n'importe où dans l'arbre** — l'hôte n'a pas à en être un
  * ancêtre. Il se met à jour tout seul, par KVO côté natif : **rien n'est sondé**.
  *

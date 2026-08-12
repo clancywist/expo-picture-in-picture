@@ -388,7 +388,15 @@ La lib ne porte pas la charge de la preuve sur les composants tiers. Documentée
 
 C'est ce qui a produit les 87,4 % de CPU du bras M60 (ticket `11`), qui **ne sont pas le prix du 60 fps** : le même rendu natif à 60 fps sans boucle rAF coûte 2,5 %. La différence est entièrement une pathologie de la boucle d'animation JS.
 
-**Ce chiffre ne doit pas entrer dans la doc comme coût du PiP.** Mais la lib doit avertir : une animation JS pilotée par `rAF` dans le contenu projeté brûle la batterie en arrière-plan. Neutraliser la boucle (ou orienter vers Reanimated, qui ne passe pas par le thread JS) est un chantier d'implémentation à ouvrir.
+**Ce chiffre ne doit pas entrer dans la doc comme coût du PiP.** Mais la lib doit avertir : une animation JS pilotée par `rAF` dans le contenu projeté brûle la batterie en arrière-plan.
+
+**Arbitrage rendu (ticket `11` du chantier lib) : la lib avertit, elle ne neutralise pas.** En `__DEV__` uniquement, et seulement pendant que la fenêtre est ouverte *et* l'app en arrière-plan, elle compte les programmations de `rAF` et avertit une fois au-delà de toute cadence d'écran plausible, en nommant Reanimated comme sortie.
+
+Le motif, et non le seul verdict :
+
+- **La lib ouvre la trappe** — sans une fenêtre PiP, le thread JS serait gelé et la pathologie inatteignable. Elle doit donc un signal au développeur qui tombe dedans.
+- **Recadencer était défendable** : `rAF` promet « un rappel par image affichée », et l'arrière-plan rompt cette promesse. Mais il aurait fallu patcher un global de l'app hôte, pour tout son code et pas seulement pour le contenu projeté — une intervention que la lib ne possède pas.
+- **Faiblesse assumée** : l'avertissement se lit dans la LogBox au retour au premier plan, pas au moment où la boucle brûle. C'est le prix de ne pas intervenir.
 
 ### 4.8 Versions cibles
 

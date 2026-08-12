@@ -50,6 +50,30 @@ function Ticker() {
   );
 }
 
+// La sonde de la pathologie `rAF`, montée **dans le contenu projeté** — c'est là qu'elle compte.
+// Elle ne pilote aucune étape : elle *est* la variable mesurée, et son débit se lit dans la trace
+// tandis que la course voisine, sonde éteinte, donne le CPU du même rendu sans boucle.
+function RafProbe() {
+  useEffect(() => {
+    let frames = 0;
+    let since = Date.now();
+    let handle = requestAnimationFrame(function tick() {
+      frames += 1;
+      const now = Date.now();
+      if (now - since >= 1000) {
+        void unstable_trace.mark(`raf/${Math.round((frames * 1000) / (now - since))}`);
+        frames = 0;
+        since = now;
+      }
+      handle = requestAnimationFrame(tick);
+    });
+
+    return () => cancelAnimationFrame(handle);
+  }, []);
+
+  return null;
+}
+
 function Command({
   label,
   onPress,
@@ -78,6 +102,7 @@ export default function App() {
   const [unmountArmed, setUnmountArmed] = useState(false);
   const [pinned, setPinned] = useState(true);
   const [shapeIndex, setShapeIndex] = useState(0);
+  const [rafProbe, setRafProbe] = useState(false);
   const shape = SHAPES[shapeIndex];
 
   // Ce que l'app **lit** de l'état, et non ce que le natif publie : le dépouillement confronte les
@@ -120,6 +145,17 @@ export default function App() {
     setShapeIndex(next);
     void unstable_trace.tap(`forme/${next}`);
     setJournal(`forme « ${SHAPES[next].name} » — ressortir pour voir la fenêtre la prendre`);
+  };
+
+  const toggleRafProbe = () => {
+    const next = !rafProbe;
+    setRafProbe(next);
+    void unstable_trace.tap(`raf/${next ? 'allume' : 'eteint'}`);
+    setJournal(
+      next
+        ? 'boucle rAF allumée — sortir, laisser tourner, revenir : le CPU de cette course se compare à celui de la course sonde éteinte'
+        : 'boucle rAF éteinte — c’est la course de référence'
+    );
   };
 
   const toggleUnmount = () => {
@@ -201,6 +237,7 @@ export default function App() {
           }}
         >
           <Ticker />
+          {rafProbe ? <RafProbe /> : null}
         </PictureInPicture>
       ) : (
         <View style={[styles.slot, shape.shape]} />
@@ -241,6 +278,10 @@ export default function App() {
           disabled={!pip.isSupported}
         />
         <Command label="7 · changer la forme du slot" onPress={cycleShape} />
+        <Command
+          label={rafProbe ? '8 · éteindre la boucle rAF' : '8 · allumer la boucle rAF'}
+          onPress={toggleRafProbe}
+        />
       </View>
 
       <Text style={styles.journal}>{journal}</Text>

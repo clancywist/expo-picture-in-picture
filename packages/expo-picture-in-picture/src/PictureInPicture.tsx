@@ -1,9 +1,10 @@
 import { requireNativeViewManager } from 'expo-modules-core';
-import { useLayoutEffect, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, type ComponentType, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import ExpoPictureInPictureModule from './ExpoPictureInPictureModule';
 import type { PictureInPictureProps } from './PictureInPicture.types';
+import { watchRunawayAnimationFrames } from './runawayAnimationFrames';
 import { usePictureInPicture } from './usePictureInPicture';
 
 type NativeEventHandler = (event: { nativeEvent: Record<string, never> }) => void;
@@ -60,6 +61,14 @@ function useUnmountGuard(): void {
   );
 }
 
+/**
+ * La sonde de dev des boucles `rAF` emballées. En production elle n'existe pas : `__DEV__` est lu
+ * dans le corps de l'effet pour que le bundler la retire entièrement du bundle de release.
+ */
+function useRunawayAnimationFrameWarning(): void {
+  useEffect(() => (__DEV__ ? watchRunawayAnimationFrames() : undefined), []);
+}
+
 const NativeView: ComponentType<NativeViewProps> =
   requireNativeViewManager<NativeViewProps>('ExpoPictureInPicture');
 
@@ -114,6 +123,12 @@ function Placeholder({ children }: { children: ReactNode }) {
  * transmise — iOS choisit librement l'échelle, de 145 à 418 px de large sur les relevés — mais il ne
  * clampe pas : une barre plate comme une vignette haute sont accordées, à ~0,5 % près.
  *
+ * **Une animation JS pilotée par `requestAnimationFrame` dans le contenu projeté brûle la
+ * batterie.** En arrière-plan, rAF n'est plus cadencé sur le vsync : il reboucle aussi vite que le
+ * thread JS le permet, pour un affichage qui, lui, reste à 60 images/s. La lib **n'y touche pas** —
+ * elle avertit en dev, une fois, quand elle en voit une. Animer par `react-native-reanimated`, qui
+ * ne passe pas par le thread JS, supprime la boucle.
+ *
  * **Réserve héritée, non résolue** : les enfants gardent les dimensions calculées pour la
  * géométrie d'origine, pas pour celle de la fenêtre. Un hôte de taille fixe est le seul cas testé.
  */
@@ -128,6 +143,7 @@ function PictureInPictureHost({
   onRestoreRequested,
 }: PictureInPictureProps) {
   useUnmountGuard();
+  useRunawayAnimationFrameWarning();
 
   return (
     <View style={style}>

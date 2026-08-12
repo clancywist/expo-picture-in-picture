@@ -249,6 +249,30 @@ sur l'une ou l'autre est le seul échec que cette course puisse constater.
 > chez l'app — projetée, `bounds` est celui de la fenêtre PiP et non du slot. C'est l'ouverture
 > *suivante* qui porte la nouvelle forme.
 
+### Les deux courses de la boucle `rAF` — la seule mesure comparative de la suite
+
+**Un seul chiffre ne dit rien ici.** Ce qui se mesure est un *rapport* : le CPU du même contenu, à
+la même fenêtre, avec et sans boucle d'animation JS. Deux courses donc, identiques à un appui près.
+
+1. **Référence** — préparer, démarrer, **passer en arrière-plan**, laisser tourner deux à trois
+   minutes, revenir, terminer. Sonde éteinte.
+2. **Boucle** — taper `8 · allumer la boucle rAF`, puis exactement la même course.
+
+Tirer et dépouiller les deux, et lire `CPU … % moyen` dans la section `régime` de chacune. Le
+prototype donnait **87,4 % contre 2,5 %** ; la course dira si ce rapport tient sur cette lib, s'il
+est plus faible, ou si RN ne reproduit plus la pathologie du tout.
+
+- `raf/N` donne le débit de la boucle, une ligne par seconde. **C'est le nombre qui qualifie la
+  course** : ~119 000 dit que rAF n'est plus cadencé du tout, ~60 dirait qu'il l'est resté et que la
+  course de référence n'a rien à démontrer.
+- En **Debug**, la lib avertit dans la LogBox au retour au premier plan. Cet avertissement est la
+  décision du ticket 11 en action, et cette course est aussi son contre-test : sans boucle, il ne
+  doit pas apparaître.
+
+> **Ce rapport ne doit pas ressortir dans la doc publique comme un coût du Picture in Picture.**
+> C'est le coût d'une boucle JS emballée, et le publier tel quel discréditerait les relevés honnêtes
+> de la doc. Une fenêtre ouverte coûte ~2 % de CPU, et c'est ce chiffre-là qui est publiable.
+
 ### L'état observable — aucune course à lui
 
 **Toutes les courses en publient** : l'hôte s'arme, la fenêtre s'ouvre, elle se ferme, l'app désarme

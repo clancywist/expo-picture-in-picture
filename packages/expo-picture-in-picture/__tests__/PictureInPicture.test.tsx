@@ -34,6 +34,7 @@ jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useLayoutEffect: (effect: () => () => void, deps: unknown[]) =>
     mockLayoutEffects.push({ effect, deps }),
+  useEffect: () => {},
 }));
 
 beforeEach(() => {
