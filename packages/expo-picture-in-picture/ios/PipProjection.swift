@@ -25,6 +25,16 @@ struct PipStateFlags: Equatable {
   }
 }
 
+/// L'armement impératif sans hôte monté est une **erreur de développeur** : la lib ne sait pas quoi
+/// armer, et aucune attente ne le réparera. Les indisponibilités d'environnement, elles, ne lèvent
+/// jamais — elles se lisent dans l'état.
+final class MissingHostException: Exception {
+  override var reason: String {
+    "start() n'a trouvé aucun hôte <PictureInPicture> monté. Monter l'hôte avant d'armer — "
+      + "au-dessus de la navigation, occupant un rectangle non nul à l'écran."
+  }
+}
+
 /// Un seul hôte par app, donc une seule projection : la cible d'un armement est sans ambiguïté.
 final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   static let shared = PipProjection()
@@ -58,6 +68,16 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   }
 
   var onStateChange: ((PipStateFlags) -> Void)?
+
+  /// **Une seule intention d'armement pour toute l'app.** `autoEnter`, `start()` et `stop()` la
+  /// posent tous les trois, parce qu'il n'y a qu'un seul mécanisme natif dessous. La tenir ici, et
+  /// non sur la vue, est ce qui rend les trois surfaces indissociables : laissée sur la prop, elle
+  /// ferait défaire un `stop()` par la passe de layout suivante — l'hôte dit encore `autoEnter` — et
+  /// le désarmement ne durerait pas jusqu'à la sortie suivante, qui est la seule chose qu'il promet.
+  ///
+  /// Thread principal uniquement : elle n'est lue que depuis le layout et les fonctions du module,
+  /// qui y courent toutes.
+  private(set) var isArmed = false
 
   /// Une capacité de device, pas une condition passagère : elle se lit une fois, et l'armement est
   /// retenté à chaque passe de layout tant qu'il n'a pas abouti.
@@ -143,6 +163,35 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
       controller.isPictureInPicturePossible ? 1 : 0))
   }
 
+  /// Pose ou défait l'intention d'armement, d'où qu'elle vienne.
+  ///
+  /// Armer prend effet sur-le-champ quand l'hôte est déjà posé : attendre la passe de layout
+  /// suivante ferait dépendre l'armement d'un événement qui n'a aucune raison de venir. Quand il ne
+  /// l'est pas — ancre encore à 0×0, hors fenêtre — l'armement n'échoue pas pour autant : il est
+  /// simplement repris à la première passe qui pose un rectangle.
+  func setArmed(_ armed: Bool) {
+    guard armed != isArmed else { return }
+    isArmed = armed
+
+    if armed {
+      ExpoPictureInPictureView.current?.armIfPossible()
+    } else {
+      disarm()
+    }
+  }
+
+  /// L'armement impératif. **Il arme, il ne projette pas** : AVKit n'ouvre la fenêtre que pendant la
+  /// transition vers l'arrière-plan, jamais au premier plan. Un `start()` qui ne fait rien à l'écran
+  /// est le comportement attendu, et c'est le premier malentendu que rencontrera un utilisateur.
+  ///
+  /// La seule chose qui lève ici est l'erreur de développeur. **Une indisponibilité d'environnement
+  /// ne lève jamais** — device incapable, ancre disqualifiée : elles se lisent dans l'état, et un
+  /// armement qu'elles refusent se rattrape tout seul dès que la condition revient.
+  func armImperatively() throws {
+    guard ExpoPictureInPictureView.current != nil else { throw MissingHostException() }
+    setArmed(true)
+  }
+
   /// Désarme — c'est-à-dire défait l'abonnement, et non ferme la fenêtre.
   ///
   /// **`stopPictureInPicture()` ne désarme pas.** Il ferme la fenêtre en cours, en passant par le
@@ -151,15 +200,12 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   /// l'utilisateur. Sans ce chemin-ci, l'utilisateur qui dépingle ne peut plus s'en débarrasser.
   /// **Détruire le contrôleur est le seul désarmement réel établi**, et c'est ce que fait ce code.
   ///
-  /// L'hôte est comparé avant tout : une autre vue qui pose `autoEnter = false` — un hôte qui vient
-  /// de monter, un remontage à chaud — ne doit pas défaire l'armement de celle qui projette.
-  ///
   /// **`onStop` n'est pas tiré d'ici, et c'est une décision.** Cet événement dit qu'iOS a fermé la
   /// fenêtre ; désarmer est l'acte de l'app elle-même, et elle n'a pas à s'en apprendre la nouvelle.
   /// En tirer un ici doublerait par ailleurs celui qu'un `didStop` de fin de vie du contrôleur
   /// pourrait encore livrer — ce que la fenêtre devient à sa destruction n'est pas établi.
-  func disarm(host: ExpoPictureInPictureView) {
-    guard self.host === host else { return }
+  private func disarm() {
+    guard controller != nil else { return }
 
     // La vue rentre **avant** que le contrôleur ne meure : `didStop` ne viendrait plus la chercher,
     // et elle resterait orpheline dans une fenêtre morte. Le chemin est idempotent, et ce second

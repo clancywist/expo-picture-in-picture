@@ -3,6 +3,8 @@ import type { ReactElement } from 'react';
 const mockRequireNativeViewManager = jest.fn(() => 'NativeView');
 const mockFinishRestore = jest.fn();
 const mockPrepareUnmount = jest.fn();
+const mockStart = jest.fn(() => Promise.resolve());
+const mockStop = jest.fn(() => Promise.resolve());
 const mockLayoutEffects: { effect: () => (() => void) | void; deps: unknown[] }[] = [];
 
 jest.mock('expo-modules-core', () => ({
@@ -10,6 +12,8 @@ jest.mock('expo-modules-core', () => ({
   requireNativeModule: () => ({
     finishRestore: mockFinishRestore,
     prepareUnmount: mockPrepareUnmount,
+    start: mockStart,
+    stop: mockStop,
   }),
 }));
 
@@ -120,6 +124,47 @@ describe('demande de retour dans l’app', () => {
       'route inconnue'
     );
     expect(mockFinishRestore).toHaveBeenCalled();
+  });
+});
+
+// `autoEnter`, `start()` et `stop()` désignent le même armement : il n'y a qu'un seul mécanisme
+// natif dessous. Ce que ce seam verrouille, c'est que la lib n'en invente pas un second côté JS —
+// que l'armement impératif descend au natif au lieu d'être émulé au-dessus de la prop.
+describe('armement impératif', () => {
+  beforeEach(() => {
+    mockStart.mockReset().mockResolvedValue(undefined);
+    mockStop.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('arme par le natif', async () => {
+    const { PictureInPicture } = await import('../src/PictureInPicture');
+
+    await PictureInPicture.start();
+
+    expect(mockStart).toHaveBeenCalled();
+  });
+
+  it('désarme par le natif', async () => {
+    const { PictureInPicture } = await import('../src/PictureInPicture');
+
+    await PictureInPicture.stop();
+
+    expect(mockStop).toHaveBeenCalled();
+  });
+
+  it('armer deux fois de suite est légal', async () => {
+    const { PictureInPicture } = await import('../src/PictureInPicture');
+
+    await expect(PictureInPicture.start().then(() => PictureInPicture.start())).resolves.toBeUndefined();
+  });
+
+  // L'erreur de développeur — un armement sans hôte monté — remonte telle quelle. L'avaler ici
+  // laisserait le développeur devant une fenêtre qui ne s'ouvre jamais, sans rien pour le lui dire.
+  it('laisse remonter l’erreur de développeur que le natif lève', async () => {
+    mockStart.mockRejectedValue(new Error('aucun hôte monté'));
+    const { PictureInPicture } = await import('../src/PictureInPicture');
+
+    await expect(PictureInPicture.start()).rejects.toThrow('aucun hôte monté');
   });
 });
 

@@ -39,10 +39,22 @@ function Ticker() {
   );
 }
 
-function Command({ label, onPress }: { label: string; onPress: () => void }) {
+function Command({
+  label,
+  onPress,
+  disabled,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
   return (
-    <Pressable style={styles.command} onPress={onPress}>
-      <Text style={styles.commandLabel}>{label}</Text>
+    <Pressable
+      style={[styles.command, disabled && styles.commandDisabled]}
+      onPress={onPress}
+      disabled={disabled}
+    >
+      <Text style={[styles.commandLabel, disabled && styles.commandLabelDisabled]}>{label}</Text>
     </Pressable>
   );
 }
@@ -53,7 +65,7 @@ export default function App() {
   const [route, setRoute] = useState<'accueil' | 'ailleurs'>('accueil');
   const [hostMounted, setHostMounted] = useState(true);
   const [unmountArmed, setUnmountArmed] = useState(false);
-  const [armed, setArmed] = useState(true);
+  const [pinned, setPinned] = useState(true);
 
   // Ce que l'app **lit** de l'état, et non ce que le natif publie : le dépouillement confronte les
   // deux, et c'est de là que sort le verdict sur la chaîne KVO → événement → hook.
@@ -71,17 +83,21 @@ export default function App() {
     void unstable_trace.tap(`route/${next}`);
   };
 
-  // Le geste que la course du désarmement mesure. Ce qui se juge n'est pas ce qu'il fait à l'écran —
-  // rien, si la fenêtre est fermée — mais ce qui **ne** se produit **pas** à la sortie suivante.
-  const toggleArm = () => {
-    const next = !armed;
-    setArmed(next);
-    void unstable_trace.tap(`armement/${next ? 'arme' : 'desarme'}`);
-    setJournal(
-      next
-        ? 'réarmé — repasser en arrière-plan rouvrira la fenêtre'
-        : 'désarmé — repasser en arrière-plan : rien ne doit s’ouvrir'
-    );
+  // Le geste que la course du désarmement mesure, et celui qui exerce l'armement impératif. Ce qui
+  // se juge n'est pas ce qu'il fait à l'écran — **rien**, l'app étant au premier plan, et c'est
+  // attendu — mais ce qui se produit, ou non, à la sortie suivante.
+  const togglePin = () => {
+    const next = !pinned;
+    setPinned(next);
+    void (async () => {
+      await unstable_trace.tap(`epinglage/${next ? 'epingle' : 'depingle'}`);
+      await (next ? PictureInPicture.start() : PictureInPicture.stop());
+      setJournal(
+        next
+          ? 'épinglé — rien ne s’ouvre au premier plan, la sortie suivante ouvrira la fenêtre'
+          : 'dépinglé — repasser en arrière-plan : rien ne doit s’ouvrir'
+      );
+    })();
   };
 
   const toggleUnmount = () => {
@@ -139,7 +155,7 @@ export default function App() {
           prototype ont mesuré « hors écran » en croyant mesurer « à l'écran » pour l'avoir oublié. */}
       {hostMounted ? (
         <PictureInPicture
-          autoEnter={armed}
+          autoEnter
           style={styles.slot}
           onStart={() => {
             void unstable_trace.mark('pip/onStart');
@@ -191,7 +207,11 @@ export default function App() {
           }
           onPress={toggleUnmount}
         />
-        <Command label={armed ? '6 · désarmer' : '6 · réarmer'} onPress={toggleArm} />
+        <Command
+          label={pinned ? '6 · dépingler' : '6 · épingler'}
+          onPress={togglePin}
+          disabled={!pip.isSupported}
+        />
       </View>
 
       <Text style={styles.journal}>{journal}</Text>
@@ -211,6 +231,8 @@ const styles = StyleSheet.create({
   reason: { color: '#8e8e9a', fontSize: 13 },
   commands: { gap: 10 },
   command: { backgroundColor: '#2b2b36', borderRadius: 10, padding: 14 },
+  commandDisabled: { backgroundColor: '#1d1d24' },
   commandLabel: { color: '#f5f5f7', fontSize: 15 },
+  commandLabelDisabled: { color: '#55555f' },
   journal: { color: '#8e8e9a', fontSize: 12 },
 });

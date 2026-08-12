@@ -182,17 +182,26 @@ la garantie 4 impossible à traiter comme un confort de propreté :
 Un build Release qui « passe » ne prouve donc rien : c'est là que la fenêtre se vide en silence,
 plus tard, chez l'utilisateur. **Sans cette garde, le bug est invisible en production.**
 
-### La course du désarmement
+### La course de l'épinglage — désarmer, puis réarmer impérativement
 
 L'utilisateur dépingle le contenu, et il faut qu'il en soit débarrassé. **Armer est un abonnement
 permanent** : un seul armement rouvre la fenêtre à chaque passage en arrière-plan, indéfiniment, et
 il **survit à une fermeture demandée par l'utilisateur**.
 
+Le bouton `6` passe par `PictureInPicture.stop()` et `PictureInPicture.start()`, quand l'hôte, lui,
+est monté avec `autoEnter`. La course prouve donc du même canal que **les deux surfaces désignent le
+même armement** : ce que la prop a armé, l'appel le désarme.
+
 Course : préparer, démarrer, **passer en arrière-plan** — la fenêtre s'ouvre — revenir, taper
-`6 · désarmer`, **repasser en arrière-plan**, attendre quelques secondes, revenir, terminer.
+`6 · dépingler`, **repasser en arrière-plan**, attendre quelques secondes, revenir, taper
+`6 · épingler`, **ressortir**, revenir, terminer.
 
 - `N désarmement(s), puis M passage(s) en arrière-plan sans aucune ouverture` — c'est le verdict, et
   c'est le seul.
+- **`6 · épingler` ne doit rien ouvrir à l'écran**, et c'est le second point que cette course
+  établit : `start()` arme, il ne projette pas. Un armement impératif qui ne fait rien au premier
+  plan a réussi — c'est la sortie *suivante* qui rouvre la fenêtre, et le dépouillement la voit sous
+  la forme d'un armement puis d'un `didStart` postérieurs au désarmement borné.
 
 > **Vérifier que la fenêtre s'est fermée ne prouve rien**, et c'est le piège que cette course existe
 > pour éviter : `stopPictureInPicture()` ferme la fenêtre en cours sans rien désarmer, et elle

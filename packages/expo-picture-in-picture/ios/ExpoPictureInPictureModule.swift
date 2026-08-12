@@ -26,6 +26,16 @@ public class ExpoPictureInPictureModule: Module {
       PipProjection.shared.state.payload
     }
 
+    // L'armement impératif vise l'hôte unique, sans que l'app ait de ref à passer. La seule chose
+    // qui rejette est l'erreur de développeur — un armement sans hôte monté.
+    AsyncFunction("start") {
+      try PipProjection.shared.armImperatively()
+    }.runOnQueue(.main)
+
+    AsyncFunction("stop") {
+      PipProjection.shared.setArmed(false)
+    }.runOnQueue(.main)
+
     // Sur le module et non sur la vue : la vue qui compte est celle qui est projetée, et l'app n'a
     // pas de ref dessus.
     AsyncFunction("finishRestore") {

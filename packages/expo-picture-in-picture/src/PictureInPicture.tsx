@@ -67,9 +67,12 @@ const NativeView: ComponentType<NativeViewProps> =
  * armement qui ne « fait rien » à l'écran est le comportement attendu, pas une panne.
  *
  * **Et fermer la fenêtre ne désarme pas** : l'abonnement survit à une fermeture demandée par
- * l'utilisateur, et la fenêtre revient à chaque sortie de l'app. Repasser `autoEnter` à `false` est
- * ce qui le défait pour de bon — la vue revient à sa place, et la sortie suivante n'ouvre plus
- * rien. Désarmer fenêtre fermée est légal et sans effet.
+ * l'utilisateur, et la fenêtre revient à chaque sortie de l'app. Repasser `autoEnter` à `false`, ou
+ * appeler {@link PictureInPicture.stop}, est ce qui le défait pour de bon — la vue revient à sa
+ * place, et la sortie suivante n'ouvre plus rien. Désarmer fenêtre fermée est légal et sans effet.
+ *
+ * **`autoEnter` et {@link PictureInPicture.start} posent la même intention**, tenue une seule fois
+ * pour toute l'app : armer par la prop et désarmer par l'appel — ou l'inverse — est légal.
  *
  * **`onStop` ne répond pas du désarmement** : cet événement dit qu'iOS a fermé la fenêtre, alors que
  * désarmer est l'acte de l'app elle-même. Suivre l'état de la projection en comptant les événements
@@ -109,16 +112,35 @@ function PictureInPictureHost({
   );
 }
 
+/**
+ * Arme la projection, plus tard et impérativement — l'hôte étant unique, la cible est sans
+ * ambiguïté et il n'y a rien à lui passer.
+ *
+ * > **`start()` arme, il ne projette pas.** La fenêtre s'ouvre au prochain passage en arrière-plan,
+ * > **jamais au premier plan** : un `start()` qui ne fait rien à l'écran a réussi.
+ *
+ * `autoEnter`, `start()` et `stop()` **désignent le même armement**, parce qu'il n'y a qu'un seul
+ * mécanisme natif dessous : armer par l'un et désarmer par l'autre est légal, et armer deux fois de
+ * suite est sans effet de bord.
+ *
+ * **Ce qui rejette et ce qui ne rejette pas** : l'erreur de développeur rejette — armer sans hôte
+ * monté. Les conditions d'environnement ne rejettent **jamais** : un device incapable ou une ancre
+ * disqualifiée laissent la promesse tenir, et se lisent dans {@link usePictureInPicture}. Un
+ * armement qu'elles refusent se rattrape tout seul dès que la condition revient.
+ */
 async function start(): Promise<void> {
-  throw new Error(
-    'expo-picture-in-picture : start() ne peut encore rien armer, l’armement impératif n’est pas implémenté.'
-  );
+  await ExpoPictureInPictureModule.start();
 }
 
+/**
+ * Désarme : la sortie suivante n'ouvre plus rien. Désarmer fenêtre fermée est légal et sans effet.
+ *
+ * **Ce n'est pas « fermer la fenêtre »**, et la distinction est celle qui compte : fermer laisse
+ * l'abonnement en place, et la fenêtre revient au prochain passage en arrière-plan. C'est cet appel,
+ * et lui seul, qui en débarrasse l'utilisateur qui dépingle.
+ */
 async function stop(): Promise<void> {
-  throw new Error(
-    'expo-picture-in-picture : stop() n’est pas encore implémenté ; désarmer se fait en repassant la prop autoEnter de l’hôte à false.'
-  );
+  await ExpoPictureInPictureModule.stop();
 }
 
 export const PictureInPicture = Object.assign(PictureInPictureHost, { start, stop });

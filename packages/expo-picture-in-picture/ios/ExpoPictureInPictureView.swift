@@ -16,13 +16,16 @@ public class ExpoPictureInPictureView: ExpoView {
   let onStop = EventDispatcher()
   let onRestoreRequested = EventDispatcher()
 
+  /// La prop ne fait que **poser l'intention**, qui vit dans la projection : `autoEnter`, `start()`
+  /// et `stop()` désignent le même armement.
+  ///
+  /// Le garde sur `oldValue` porte le remontage de l'hôte — Fast Refresh, retour sur une route.
+  /// Fabric repose toutes les props du nouvel hôte au montage, `autoEnter: false` comprise : sans
+  /// lui, un hôte qui remonte désarmerait ce qu'un `start()` avait armé.
   var autoEnter = false {
     didSet {
-      if autoEnter {
-        armIfPossible()
-      } else {
-        PipProjection.shared.disarm(host: self)
-      }
+      guard autoEnter != oldValue else { return }
+      PipProjection.shared.setArmed(autoEnter)
     }
   }
 
@@ -55,8 +58,10 @@ public class ExpoPictureInPictureView: ExpoView {
   /// fois sur trois, et un run antérieur a même trouvé la vue inexistante. L'armement attend donc
   /// une passe de layout qui a posé un rectangle non nul dans une fenêtre — ce qui est aussi la
   /// condition qu'iOS relit pour ouvrir la fenêtre.
-  private func armIfPossible() {
-    guard autoEnter, window != nil, bounds.width > 0, bounds.height > 0 else { return }
+  func armIfPossible() {
+    guard PipProjection.shared.isArmed, window != nil, bounds.width > 0, bounds.height > 0 else {
+      return
+    }
     PipProjection.shared.arm(host: self)
   }
 }

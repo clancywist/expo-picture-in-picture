@@ -12,6 +12,8 @@ export type NativePictureInPictureModule = {
     event: 'onStateChange',
     listener: (flags: NativePipFlags) => void
   ): { remove(): void };
+  start(): Promise<void>;
+  stop(): Promise<void>;
   finishRestore(): Promise<void>;
   prepareUnmount(): Promise<void>;
 
