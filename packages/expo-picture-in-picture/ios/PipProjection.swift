@@ -2,8 +2,6 @@ import AVKit
 import ExpoModulesCore
 import UIKit
 
-/// La vue qui accueille la vue projetée à l'intérieur de la fenêtre.
-///
 /// Elle reçoit la vue projetée **avant** la moindre passe de layout, quand ses propres bounds sont
 /// encore nulles : un frame posé une fois à l'insertion resterait à zéro et la fenêtre paraîtrait
 /// vide. D'où le recadrage à chaque passe et non à l'insertion.

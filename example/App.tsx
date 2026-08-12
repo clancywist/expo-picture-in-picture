@@ -76,7 +76,7 @@ export default function App() {
     );
   };
 
-  const armUnmount = () => {
+  const toggleUnmount = () => {
     const next = !unmountArmed;
     setUnmountArmed(next);
     void unstable_trace.tap(`demontage/${next ? 'arme' : 'desarme'}`);
@@ -181,7 +181,7 @@ export default function App() {
               ? '5 · ne plus démonter l’hôte à l’ouverture'
               : '5 · démonter l’hôte à l’ouverture'
           }
-          onPress={armUnmount}
+          onPress={toggleUnmount}
         />
         <Command label={armed ? '6 · désarmer' : '6 · réarmer'} onPress={toggleArm} />
       </View>

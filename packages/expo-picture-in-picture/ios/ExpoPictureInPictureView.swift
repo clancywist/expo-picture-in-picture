@@ -1,8 +1,6 @@
 import ExpoModulesCore
 import UIKit
 
-/// L'hôte de la projection.
-///
 /// **Cette classe doit rester une `ExpoView` et rien d'autre.** `ExpoView` est un alias de
 /// `ExpoFabricView`, dont la classe Obj-C dérive de `RCTViewComponentView` : cette vue *est* donc
 /// la vue-composant Fabric, et les enfants React s'y montent directement. C'est ce qui rend le

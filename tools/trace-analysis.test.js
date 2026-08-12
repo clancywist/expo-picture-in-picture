@@ -428,6 +428,21 @@ describe('désarmement', () => {
     expect(formatReport(report)).not.toMatch(/n’a pas été défait/);
   });
 
+  // Ce qui borne un désarmement est un armement **en vigueur**, et non toute ligne qui commence par
+  // le mot. Un armement refusé — device incapable — n'en est pas un : le prendre pour tel arrêterait
+  // la mesure là où il n'y a précisément rien qui puisse rouvrir.
+  it('ne prend pas un armement refusé pour un réarmement', () => {
+    const report = analyse(
+      buildTrace([
+        ...disarmed({ reopens: true }),
+        { mono: 7, msg: 'pip/arm/NON-SUPPORTE' },
+      ])
+    );
+
+    expect(report.disarm[0].starts).toBe(1);
+    expect(formatReport(report)).toMatch(/n’a pas été défait/);
+  });
+
   it('ne conclut rien quand la course n’a jamais désarmé', () => {
     const report = analyse(buildTrace(healthyRun(5)));
 

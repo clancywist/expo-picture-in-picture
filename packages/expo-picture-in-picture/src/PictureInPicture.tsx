@@ -71,6 +71,10 @@ const NativeView: ComponentType<NativeViewProps> =
  * ce qui le défait pour de bon — la vue revient à sa place, et la sortie suivante n'ouvre plus
  * rien. Désarmer fenêtre fermée est légal et sans effet.
  *
+ * **`onStop` ne répond pas du désarmement** : cet événement dit qu'iOS a fermé la fenêtre, alors que
+ * désarmer est l'acte de l'app elle-même. Suivre l'état de la projection en comptant les événements
+ * laisse donc une app en retard d'un désarmement — cet état se lit, il ne se compte pas.
+ *
  * L'hôte doit rester monté et occuper un rectangle non nul dans les bounds de sa fenêtre. La
  * condition est géométrique : il peut être d'opacité nulle ou recouvert par un écran opaque. Une
  * fenêtre déjà ouverte, elle, survit à la disparition de son ancre : naviguer ailleurs pendant la

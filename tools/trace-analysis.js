@@ -43,7 +43,10 @@ const ORPHANED = /^pip\/restitution\/PARENT-ABSENT$/;
 const DID_START = /^pip\/didStart$/;
 const DID_STOP = /^pip\/didStop$/;
 const HOST_UNMOUNTED = /^view\/willMove\/de=.+\/vers=nil$/;
-const ARMED = /^pip\/arme\//;
+// L'armement **abouti**, et lui seul : le marqueur de l'armement refusé ne s'en distingue
+// aujourd'hui que par une lettre (`pip/arm/`), et corriger cette coquille suffirait sinon à faire
+// borner un désarmement par un armement qui n'a jamais eu lieu.
+const ARMED = /^pip\/arme\/slot=/;
 const DISARMED = /^pip\/desarme$/;
 const BACKGROUND = /^app\/background$/;
 
