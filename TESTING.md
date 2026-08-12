@@ -47,9 +47,10 @@ npm test
 
 Tourne en CI, avec le seam B. Le seam A n'y tourne pas et ne le peut pas : il exige un device.
 
-Couvre ce qui est réellement du JS et rien d'autre : la dérivation d'`unavailabilityReason`, le nom
-sous lequel le module natif est demandé, et le fait que le config plugin rende la config de l'app
-hôte inchangée.
+Couvre ce qui est réellement du JS et rien d'autre : la dérivation d'`unavailabilityReason`, le
+magasin qui sert l'état à tout l'arbre — une publication native réveille ses lecteurs, deux lectures
+consécutives rendent le même objet —, le nom sous lequel le module natif est demandé, et le fait que
+le config plugin rende la config de l'app hôte inchangée.
 
 > **Ce seam ne couvre aucune des cinq garanties de mécanisme.** De la garde de démontage il ne
 > verrouille que le *choix* du hook — `useLayoutEffect`, sans dépendances — et non sa correction :
@@ -208,6 +209,37 @@ désarmement établi** : c'est la destruction du contrôleur qui l'est, et elle 
 Le réarmement (`6 · réarmer`) rouvre la fenêtre à la sortie suivante, et c'est normal : le
 dépouillement borne chaque désarmement au réarmement qui le suit, pour ne pas prendre un second
 cycle pour un désarmement défait.
+
+### L'état observable — aucune course à lui
+
+**Toutes les courses en publient** : l'hôte s'arme, la fenêtre s'ouvre, elle se ferme, l'app désarme
+— chacune de ces transitions traverse KVO, l'événement natif, le magasin JS et le hook. Le
+dépouillement confronte ce que le natif a publié à ce que l'app a lu :
+
+- `état publié N fois et lu jusqu'au bout : poss=1/act=0 → poss=1/act=1 → …` — la chaîne a tenu
+  jusque dans l'arbre React. `dont M rattrapée(s) par la suivante` est normal : React coalesce en un
+  seul rendu deux publications tombées dans le même tick JS.
+- `… que l'app n'a jamais lue(s)` est le mode d'échec qui compte. Sans cette confrontation, **un état
+  figé dans l'arbre React ne se distingue pas d'un état qui n'a pas bougé** : le natif changerait
+  tout seul, le verdict serait vert, et le développeur lirait une valeur périmée.
+
+**La contrainte d'ancre n'est pas remesurée ici.** Ses six états ont été exercés sur device par le
+prototype et sont consignés dans [`SPEC.md`](SPEC.md) §3.4 ; la lib pose exactement la même ancre —
+l'hôte *est* la vue source de l'auto-inline. La règle est **géométrique, pas visuelle** : un
+rectangle non nul dans les bounds de sa fenêtre, et pas `isHidden`.
+
+Un seul des six états n'emprunte plus le même chemin : sur une **taille nulle**, la lib n'arme pas du
+tout — [`ExpoPictureInPictureView`](packages/expo-picture-in-picture/ios/ExpoPictureInPictureView.swift)
+attend une passe de layout qui pose un rectangle non nul. L'état observable dit la même chose
+qu'avant (`isPossible` faux), mais parce qu'aucun contrôleur n'existe, pas parce qu'AVKit a refusé.
+
+> **Quand l'ancre disqualifie, iOS n'ouvre rien et ne signale rien** — aucun `didStart`, aucun
+> `failedToStart`. Une course qui attendrait un échec d'ouverture attendrait pour toujours : c'est
+> `isPossible` qui porte l'information, et rien d'autre. Même silence pour le réglage iOS
+> « démarrage automatique du PiP », qui n'a aucun read public.
+
+Et la réserve à ne pas perdre : **`isPossible` ne suit l'ancre qu'à l'état inactif.** Fenêtre
+ouverte, il reste vrai alors que l'ancre a disparu — la fenêtre y survit.
 
 ### Trois instruments indépendants, et pourquoi
 

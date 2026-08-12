@@ -1,7 +1,17 @@
 import { requireNativeModule } from 'expo-modules-core';
 
+export type NativePipFlags = {
+  isPossible: boolean;
+  isActive: boolean;
+};
+
 export type NativePictureInPictureModule = {
   isPictureInPictureSupported(): boolean;
+  getState(): NativePipFlags;
+  addListener(
+    event: 'onStateChange',
+    listener: (flags: NativePipFlags) => void
+  ): { remove(): void };
   finishRestore(): Promise<void>;
   prepareUnmount(): Promise<void>;
 

@@ -449,6 +449,71 @@ describe('désarmement', () => {
   });
 });
 
+// L'état ne se mesure pas dans une course à lui : chaque course en publie, et ce qui se juge est
+// qu'il soit arrivé jusqu'à l'arbre React de l'app — le natif qui change tout seul ne prouve rien.
+describe('état observable', () => {
+  function withState(published, { read = published } = {}) {
+    const lines = [
+      ...published.map((flags, index) => ({ mono: 2 + index, msg: `pip/etat/${flags}` })),
+      ...read.map((flags, index) => ({
+        mono: 2.1 + index,
+        origin: 'j',
+        msg: `etat/js/${flags}`,
+      })),
+    ];
+    return [...healthyRun(12), ...lines].sort((a, b) => a.mono - b.mono);
+  }
+
+  it('confronte chaque publication aux lectures que l’app a marquées', () => {
+    const report = analyse(buildTrace(withState(['poss=1/act=0', 'poss=1/act=1'])));
+
+    expect(report.state.stale).toEqual([]);
+    expect(formatReport(report)).toMatch(/état publié 2 fois et lu jusqu’au bout/);
+  });
+
+  // La chaîne KVO → événement → magasin → hook rompue : le natif suit, l'app reste en arrière. Sans
+  // cette confrontation, un état figé côté app ne se distingue pas d'un état qui n'a pas bougé.
+  it('signale un dernier état que l’app n’a jamais lu', () => {
+    const report = analyse(
+      buildTrace(withState(['poss=1/act=0', 'poss=1/act=1'], { read: ['poss=1/act=0'] }))
+    );
+
+    expect(report.state.stale).toHaveLength(1);
+    expect(formatReport(report)).toMatch(/est en retard sur celui d’AVKit/);
+  });
+
+  // React coalesce en un seul rendu deux publications tombées dans le même tick JS : l'app n'a alors
+  // rien à marquer pour la première. Un verdict qui crierait au loup là-dessus ne se lirait plus.
+  it('ne prend pas une publication rattrapée par la suivante pour un retard', () => {
+    const report = analyse(
+      buildTrace(
+        [
+          ...healthyRun(12),
+          { mono: 2, msg: 'pip/etat/poss=1/act=0' },
+          { mono: 2.05, msg: 'pip/etat/poss=1/act=1' },
+          { mono: 2.1, origin: 'j', msg: 'etat/js/poss=1/act=1' },
+        ].sort((a, b) => a.mono - b.mono)
+      )
+    );
+
+    expect(report.state.stale).toEqual([]);
+    expect(formatReport(report)).toMatch(/dont 1 rattrapée\(s\) par la suivante/);
+  });
+
+  it('ne conclut rien quand la course n’a publié aucun état', () => {
+    const report = analyse(buildTrace(healthyRun(5)));
+
+    expect(report.state.published).toEqual([]);
+    expect(formatReport(report)).toMatch(/l’observable n’a pas été exercé/);
+  });
+
+  it('ne conclut rien quand l’app n’a pas marqué ce qu’elle lit', () => {
+    const report = analyse(buildTrace(withState(['poss=1/act=0'], { read: [] })));
+
+    expect(formatReport(report)).toMatch(/rien ici ne dit qu’il est arrivé jusqu’à son arbre React/);
+  });
+});
+
 describe('dérive montre / monotone', () => {
   it('lit un device endormi dans l’écart entre les deux horloges', () => {
     const events = healthyRun(5);

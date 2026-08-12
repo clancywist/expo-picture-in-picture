@@ -55,6 +55,14 @@ export default function App() {
   const [unmountArmed, setUnmountArmed] = useState(false);
   const [armed, setArmed] = useState(true);
 
+  // Ce que l'app **lit** de l'état, et non ce que le natif publie : le dépouillement confronte les
+  // deux, et c'est de là que sort le verdict sur la chaîne KVO → événement → hook.
+  useEffect(() => {
+    void unstable_trace.mark(
+      `etat/js/poss=${pip.isPossible ? 1 : 0}/act=${pip.isActive ? 1 : 0}`
+    );
+  }, [pip]);
+
   // L'hôte reste monté au-dessus de cet écran, sinon la course confondrait la garantie 5 avec le
   // démontage de l'hôte, qui est une autre garantie.
   const navigate = () => {

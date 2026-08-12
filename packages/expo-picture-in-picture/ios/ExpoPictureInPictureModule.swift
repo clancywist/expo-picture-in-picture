@@ -5,8 +5,25 @@ public class ExpoPictureInPictureModule: Module {
   public func definition() -> ModuleDefinition {
     Name("ExpoPictureInPicture")
 
+    Events("onStateChange")
+
+    // `[weak self]` : la projection est un singleton qui survit au module, et retenir celui-ci ici
+    // le ferait vivre après le rechargement du contexte JS.
+    OnCreate {
+      PipProjection.shared.onStateChange = { [weak self] flags in
+        self?.sendEvent("onStateChange", flags.payload)
+      }
+    }
+
     Function("isPictureInPictureSupported") { () -> Bool in
       AVPictureInPictureController.isPictureInPictureSupported()
+    }
+
+    // Synchrone, et lue depuis le thread JS : elle rend le dernier état **publié**, jamais celui du
+    // contrôleur, qui ne se lit que sur le thread principal. C'est l'amorce d'un lecteur qui monte
+    // après une transition — les suivantes lui arrivent par l'événement.
+    Function("getState") { () -> [String: Any] in
+      PipProjection.shared.state.payload
     }
 
     // Sur le module et non sur la vue : la vue qui compte est celle qui est projetée, et l'app n'a

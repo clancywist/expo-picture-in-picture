@@ -14,6 +14,17 @@ final class PipProjectionHost: UIView {
   }
 }
 
+/// Ce qu'AVKit sait de la projection, et rien de plus. Le support du device n'en fait pas partie :
+/// c'est une capacité qui se lit une fois, pas un état qui change.
+struct PipStateFlags: Equatable {
+  let isPossible: Bool
+  let isActive: Bool
+
+  var payload: [String: Any] {
+    ["isPossible": isPossible, "isActive": isActive]
+  }
+}
+
 /// Un seul hôte par app, donc une seule projection : la cible d'un armement est sans ambiguïté.
 final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   static let shared = PipProjection()
@@ -31,6 +42,22 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
 
   private var projection: Projection?
   private var restoreCompletion: ((Bool) -> Void)?
+
+  private var possibleObservation: NSKeyValueObservation?
+  private var activeObservation: NSKeyValueObservation?
+
+  private let stateLock = NSLock()
+  private var published = PipStateFlags(isPossible: false, isActive: false)
+
+  /// L'état publié, et non celui d'AVKit : le JS le lit de façon synchrone depuis son propre thread,
+  /// alors qu'un contrôleur ne se lit que sur le thread principal.
+  var state: PipStateFlags {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return published
+  }
+
+  var onStateChange: ((PipStateFlags) -> Void)?
 
   /// Une capacité de device, pas une condition passagère : elle se lit une fois, et l'armement est
   /// retenté à chaque passe de layout tant qu'il n'a pas abouti.
@@ -97,6 +124,19 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     self.controller = controller
     self.host = host
 
+    // **KVO, jamais de sondage** : ces deux booléens changent sans que la lib ait la main —
+    // l'ancre qui revient dans le viewport relève `isPictureInPicturePossible` toute seule. Les
+    // observer est le seul moyen de tenir l'état de l'app à jour sans payer une boucle.
+    //
+    // `.initial` publie l'état du contrôleur neuf sans qu'un second chemin ait à le faire ; il tire
+    // pendant l'`observe`, donc **après** l'affectation ci-dessus et jamais avant.
+    possibleObservation = controller.observe(
+      \.isPictureInPicturePossible, options: [.initial, .new]
+    ) { [weak self] _, _ in self?.publishState() }
+    activeObservation = controller.observe(
+      \.isPictureInPictureActive, options: [.initial, .new]
+    ) { [weak self] _, _ in self?.publishState() }
+
     PipTrace.shared.log(String(
       format: "pip/arme/slot=%.0fx%.0f/possible=%d",
       host.bounds.width, host.bounds.height,
@@ -131,12 +171,39 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     finishRestore()
 
     controller?.canStartPictureInPictureAutomaticallyFromInline = false
+    possibleObservation = nil
+    activeObservation = nil
     controller = nil
     callViewController = nil
     projectionHost = nil
     self.host = nil
 
+    // Les observations meurent avec le contrôleur : sans cette publication, l'app resterait sur le
+    // dernier état d'un contrôleur qui n'existe plus.
+    publishState()
+
     PipTrace.shared.log("pip/desarme")
+  }
+
+  /// Publie l'état vers l'app — **thread principal uniquement**, c'est là que KVO et AVKit vivent.
+  ///
+  /// Un état inchangé n'écrit ni n'émet rien : l'observable est événementiel, et republier à
+  /// l'identique ferait re-rendre l'arbre de l'app pour rien.
+  private func publishState() {
+    let flags = PipStateFlags(
+      isPossible: controller?.isPictureInPicturePossible ?? false,
+      isActive: controller?.isPictureInPictureActive ?? false)
+
+    stateLock.lock()
+    let changed = flags != published
+    published = flags
+    stateLock.unlock()
+
+    guard changed else { return }
+
+    PipTrace.shared.log(
+      "pip/etat/poss=\(flags.isPossible ? 1 : 0)/act=\(flags.isActive ? 1 : 0)")
+    onStateChange?(flags)
   }
 
   /// Déplace la **vue-composant elle-même** dans la fenêtre, jamais ses enfants — voir

@@ -50,6 +50,9 @@ const ARMED = /^pip\/arme\/slot=/;
 const DISARMED = /^pip\/desarme$/;
 const BACKGROUND = /^app\/background$/;
 
+const STATE_PUBLISHED = /^pip\/etat\//;
+const STATE_READ = /^etat\/js\//;
+
 function parseTrace(text) {
   const events = [];
   let malformed = 0;
@@ -280,6 +283,46 @@ function disarmEpisodes(events) {
   return episodes;
 }
 
+// Ce qui se juge n'est pas qu'AVKit ait changé d'état — c'est que **l'arbre React l'ait appris**.
+// Chaque publication est donc confrontée aux lectures marquées pendant qu'elle était l'état en
+// vigueur, c'est-à-dire jusqu'à la publication suivante.
+//
+// **Une publication qu'aucune lecture ne couvre n'est pas une faute tant qu'une autre lui succède**
+// : React coalesce en un seul rendu deux publications tombées dans le même tick JS. Ce qui est une
+// faute, c'est de rester en arrière — lire autre chose que l'état en vigueur, ou ne jamais lire le
+// dernier.
+function stateChanges(events) {
+  const published = [];
+  const read = [];
+
+  for (const event of events) {
+    if (STATE_PUBLISHED.test(event.msg)) {
+      published.push({ wall: event.wall, mono: event.mono, ...fields(event.msg) });
+    } else if (STATE_READ.test(event.msg)) {
+      read.push({ mono: event.mono, ...fields(event.msg) });
+    }
+  }
+
+  const stale = [];
+  const coalesced = [];
+
+  published.forEach((publication, index) => {
+    const until = published[index + 1] ? published[index + 1].mono : Infinity;
+    const during = read.filter((echo) => echo.mono >= publication.mono && echo.mono < until);
+
+    if (!during.length) {
+      if (until === Infinity) stale.push(publication);
+      else coalesced.push(publication);
+      return;
+    }
+    if (!during.some((echo) => echo.poss === publication.poss && echo.act === publication.act)) {
+      stale.push(publication);
+    }
+  });
+
+  return { published, read, stale, coalesced };
+}
+
 function runSegments(events) {
   const runs = [];
   for (const event of events) {
@@ -436,6 +479,7 @@ function analyse(text) {
     projection: projection(events),
     window: windowEpisodes(events, bounds),
     disarm: disarmEpisodes(events),
+    state: stateChanges(events),
     silences: silenceWindows(instruments, samples),
     anchor: {
       observed: samples.filter((s) => s.data.awin !== undefined).length,
@@ -627,6 +671,39 @@ function verdictDesarmement(report) {
   return [`  ✓ ${desarmements}, puis ${sorties} passage(s) en arrière-plan sans aucune ouverture`];
 }
 
+function verdictEtat(report) {
+  const { published, read, stale, coalesced } = report.state;
+
+  if (!published.length) {
+    return ['  ! l’état n’a jamais été publié — l’observable n’a pas été exercé'];
+  }
+  if (!read.length) {
+    return [
+      '  ! l’app n’a pas marqué l’état qu’elle lit — rien ici ne dit qu’il est arrivé jusqu’à ' +
+        'son arbre React',
+    ];
+  }
+
+  const etat = (publication) => `poss=${publication.poss}/act=${publication.act}`;
+
+  if (stale.length) {
+    return [
+      `  ✗ ${published.length} publication(s) de l’état, ${stale.length} que l’app n’a jamais ` +
+        'lue(s) — l’état lu dans l’arbre React est en retard sur celui d’AVKit',
+      ...stale.slice(0, 12).map((publication) => `      ${publication.wall} ${etat(publication)}`),
+    ];
+  }
+
+  const rattrapees = coalesced.length
+    ? `, dont ${coalesced.length} rattrapée(s) par la suivante avant tout rendu`
+    : '';
+
+  return [
+    `  ✓ état publié ${published.length} fois${rattrapees} et lu jusqu’au bout : ` +
+      published.slice(0, 12).map(etat).join(' → '),
+  ];
+}
+
 function verdictSilences(report) {
   if (!report.silences.length) {
     return ['  ✓ aucun silence : les trois instruments ont écrit sans interruption'];
@@ -701,6 +778,7 @@ function formatReport(report) {
     ...verdictFenetre(report),
     ...verdictGarde(report),
     ...verdictDesarmement(report),
+    ...verdictEtat(report),
     ...verdictSilences(report),
     ...verdictAncre(report),
     '',
