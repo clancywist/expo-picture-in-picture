@@ -16,8 +16,6 @@ final class PipProjectionHost: UIView {
   }
 }
 
-/// L'armement et la projection.
-///
 /// Un seul hôte par app, donc une seule projection : la cible d'un armement est sans ambiguïté.
 final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   static let shared = PipProjection()
@@ -27,14 +25,13 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   private var projectionHost: PipProjectionHost?
   private weak var host: ExpoPictureInPictureView?
 
-  /// Où rendre la vue, relevé au moment où on la prend. L'idempotence tient sur `isProjected` et
-  /// non sur ces deux-là : `projectionParent` est faible, et un parent mort rendrait muet un
-  /// chemin qui doit rester bruyant.
-  private weak var projectionParent: UIView?
-  private var projectionIndex = 0
-  private var projectionFrame = CGRect.zero
-  private var isProjected = false
+  private struct Projection {
+    weak var parent: UIView?
+    let index: Int
+    let frame: CGRect
+  }
 
+  private var projection: Projection?
   private var restoreCompletion: ((Bool) -> Void)?
 
   /// Une capacité de device, pas une condition passagère : elle se lit une fois, et l'armement est
@@ -118,10 +115,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     }
 
     let index = parent.subviews.firstIndex(of: host) ?? 0
-    projectionParent = parent
-    projectionIndex = index
-    projectionFrame = host.frame
-    isProjected = true
+    projection = Projection(parent: parent, index: index, frame: host.frame)
     host.projectionHost = projectionHost
     projectionHost.addSubview(host)
     PipTrace.shared.log("pip/projection/idx=\(index)/enfants=\(host.subviews.count)")
@@ -131,27 +125,28 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   ///
   /// **Idempotent, et il doit le rester** : `didStop` en est aujourd'hui le seul appelant, mais il
   /// arrive aussi quand `project()` a renoncé sur `ORPHELINE`, et le désarmement l'appellera à son
-  /// tour. Le prototype ne restituait que dans son propre désarmement ; la fermeture étant
+  /// tour.
+  ///
+  /// Le prototype ne restituait que dans son propre désarmement ; la fermeture étant
   /// déclenchable par l'utilisateur à tout instant sans que la lib ait la main, la vue est restée
   /// orpheline dans un contrôleur fermé pendant 2 min 24 s, l'arbre React troué tout ce temps.
   func restoreProjectedView() {
-    guard isProjected, let host else { return }
-    isProjected = false
+    guard let projection, let host else { return }
+    self.projection = nil
     host.projectionHost = nil
 
     // Fabric ne repose le frame que lorsque l'arbre d'ombre bouge, et il n'a pas bougé : la
     // projection l'a écrasé côté natif, dans son dos. Sans cette reprise la vue revient à sa place
     // aux dimensions de la fenêtre PiP, et l'écran de l'app n'est pas « intact ».
-    host.frame = projectionFrame
+    host.frame = projection.frame
 
-    guard let parent = projectionParent else {
+    guard let parent = projection.parent else {
       PipTrace.shared.log("pip/restitution/PARENT-ABSENT")
       return
     }
-    projectionParent = nil
 
     // La fratrie a pu changer pendant la projection : l'index d'origine peut désormais dépasser.
-    let index = min(projectionIndex, parent.subviews.count)
+    let index = min(projection.index, parent.subviews.count)
     parent.insertSubview(host, at: index)
     PipTrace.shared.log("pip/restitution/idx=\(index)")
   }

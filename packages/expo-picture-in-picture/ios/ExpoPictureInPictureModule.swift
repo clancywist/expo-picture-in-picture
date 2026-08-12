@@ -9,8 +9,8 @@ public class ExpoPictureInPictureModule: Module {
       AVPictureInPictureController.isPictureInPictureSupported()
     }
 
-    // Réponse de l'app à la demande de retour. Elle passe par le module et non par la vue : la vue
-    // qui compte est celle qui est projetée, et l'app n'a pas de ref dessus.
+    // Sur le module et non sur la vue : la vue qui compte est celle qui est projetée, et l'app n'a
+    // pas de ref dessus.
     AsyncFunction("finishRestore") {
       PipProjection.shared.finishRestore()
     }.runOnQueue(.main)

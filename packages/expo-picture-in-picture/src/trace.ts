@@ -22,8 +22,6 @@ async function mark(message: string): Promise<void> {
  * harnais** : ici son gel *est* la mesure — il dit que le thread JS s'est tu. Piloter une séquence
  * d'étapes avec le même timer serait l'erreur inverse, puisqu'il gèle avec le processus, dans le
  * cas exact que ces courses instruisent. Les étapes se pilotent par appuis, via {@link tap}.
- *
- * @returns le chemin du fichier de trace sur le device.
  */
 async function enable(): Promise<string> {
   const path = await ExpoPictureInPictureModule.traceEnable();
