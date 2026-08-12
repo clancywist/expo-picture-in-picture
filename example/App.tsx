@@ -179,6 +179,11 @@ export default function App() {
         <PictureInPicture
           autoEnter
           aspectRatio={shape.aspectRatio}
+          placeholder={
+            <View style={styles.placeholder}>
+              <Text style={styles.placeholderLabel}>Lecture dans la fenêtre flottante…</Text>
+            </View>
+          }
           style={[styles.slot, shape.shape]}
           onStart={() => {
             void unstable_trace.mark('pip/onStart');
@@ -246,6 +251,14 @@ export default function App() {
 const styles = StyleSheet.create({
   screen: { backgroundColor: '#101014', flex: 1, gap: 16, padding: 20 },
   slot: { backgroundColor: '#1d1d24', borderRadius: 12, height: 120, overflow: 'hidden' },
+  placeholder: {
+    alignItems: 'center',
+    backgroundColor: '#24242e',
+    flex: 1,
+    justifyContent: 'center',
+    padding: 12,
+  },
+  placeholderLabel: { color: '#8e8e9a', fontSize: 13, textAlign: 'center' },
   tickerBody: { alignItems: 'center', flex: 1, gap: 4, justifyContent: 'center' },
   tickerValue: { color: '#f5f5f7', fontSize: 44, fontVariant: ['tabular-nums'], fontWeight: '700' },
   tickerChildren: { flexDirection: 'row', gap: 8, height: 12 },

@@ -17,6 +17,15 @@ jest.mock('expo-modules-core', () => ({
   }),
 }));
 
+jest.mock('react-native', () => ({
+  View: 'View',
+  StyleSheet: { create: (styles: unknown) => styles, absoluteFill: 'absoluteFill' },
+}));
+
+const mockPipState = jest.fn(() => ({ isSupported: true, isPossible: true, isActive: false }));
+
+jest.mock('../src/usePictureInPicture', () => ({ usePictureInPicture: () => mockPipState() }));
+
 // Ce seam n'a pas de moteur de rendu — il n'a donc pas non plus de dispatcher de hooks, et
 // `useLayoutEffect` est posé ici. C'est aussi ce qui fait de lui l'oracle du *choix* du hook : une
 // garde repassée en `useEffect` n'enregistrerait plus rien et les démontages ci-dessous tomberaient.
@@ -30,16 +39,32 @@ jest.mock('react', () => ({
 beforeEach(() => {
   mockLayoutEffects.length = 0;
   mockPrepareUnmount.mockReset();
+  mockPipState.mockReset().mockReturnValue({ isSupported: true, isPossible: true, isActive: false });
 });
 
 // L'hôte est appelé comme une fonction plutôt que rendu : ce qui se vérifie ici est exactement ce
 // que l'hôte passe à la vue native, pas ce qu'il affiche.
-async function render(props: Record<string, unknown>): Promise<ReactElement> {
+async function renderHost(props: Record<string, unknown>): Promise<ReactElement> {
   const { PictureInPicture } = await import('../src/PictureInPicture');
   return (PictureInPicture as unknown as (p: Record<string, unknown>) => ReactElement)({
     children: null,
     ...props,
   });
+}
+
+function childrenOf(host: ReactElement): [ReactElement, ReactElement | null] {
+  return host.props.children;
+}
+
+async function render(props: Record<string, unknown>): Promise<ReactElement> {
+  return childrenOf(await renderHost(props))[0];
+}
+
+/** Le remplacement est un composant à part — il faut l'appeler pour voir ce qu'il rend. */
+function renderPlaceholder(host: ReactElement): ReactElement | null {
+  const element = childrenOf(host)[1];
+  if (!element) return null;
+  return (element.type as (props: unknown) => ReactElement | null)(element.props);
 }
 
 function runLayoutEffects(): (() => void)[] {
@@ -178,6 +203,63 @@ describe('armement impératif', () => {
     const { PictureInPicture } = await import('../src/PictureInPicture');
 
     await expect(PictureInPicture.start()).rejects.toThrow('aucun hôte monté');
+  });
+});
+
+// Pendant que le contenu est parti dans la fenêtre, l'app ne garde pas un trou. Tout est en JS :
+// une vue externe tient le slot de layout, la vue native s'en va, le remplacement se superpose.
+describe('remplacement pendant la projection', () => {
+  it('pose le style de l’app sur la vue qui garde le slot, et non sur celle qui part', async () => {
+    const style = { height: 72 };
+
+    const host = await renderHost({ style });
+
+    expect(host.props.style).toBe(style);
+    expect(childrenOf(host)[0].props.style).not.toBe(style);
+  });
+
+  it('laisse le trou nu quand l’app n’a rien à y mettre', async () => {
+    mockPipState.mockReturnValue({ isSupported: true, isPossible: true, isActive: true });
+
+    expect(renderPlaceholder(await renderHost({}))).toBeNull();
+  });
+
+  // Le contenu est encore chez l'app : le superposer maintenant le doublerait à l'écran.
+  it('ne montre rien tant que la fenêtre n’est pas ouverte', async () => {
+    const placeholder = <mark />;
+
+    expect(renderPlaceholder(await renderHost({ placeholder }))).toBeNull();
+  });
+
+  it('superpose le remplacement à l’emplacement libéré', async () => {
+    const placeholder = <mark />;
+    mockPipState.mockReturnValue({ isSupported: true, isPossible: true, isActive: true });
+
+    const overlay = renderPlaceholder(await renderHost({ placeholder }));
+
+    expect(overlay?.props.children).toBe(placeholder);
+    expect(overlay?.props.style).toBe('absoluteFill');
+  });
+
+  // Quel que soit le chemin de fermeture : c'est `isActive` qui le porte, et il vient de KVO.
+  it('retire le remplacement à la fermeture', async () => {
+    const placeholder = <mark />;
+    const host = await renderHost({ placeholder });
+    mockPipState.mockReturnValue({ isSupported: true, isPossible: true, isActive: true });
+    expect(renderPlaceholder(host)).not.toBeNull();
+
+    mockPipState.mockReturnValue({ isSupported: true, isPossible: true, isActive: false });
+
+    expect(renderPlaceholder(host)).toBeNull();
+  });
+
+  // L'état de la projection change à chaque ouverture et à chaque fermeture. Le lire dans l'hôte
+  // ferait re-rendre le sous-arbre projeté à chacune, pour un remplacement que l'app n'a même pas
+  // demandé — d'où un composant à part, qui n'est monté que s'il y a quelque chose à montrer.
+  it('ne lit l’état de la projection que lorsque l’app a un remplacement', async () => {
+    await renderHost({});
+
+    expect(mockPipState).not.toHaveBeenCalled();
   });
 });
 

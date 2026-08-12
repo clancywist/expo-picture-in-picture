@@ -49,8 +49,10 @@ Tourne en CI, avec le seam B. Le seam A n'y tourne pas et ne le peut pas : il ex
 
 Couvre ce qui est réellement du JS et rien d'autre : la dérivation d'`unavailabilityReason`, le
 magasin qui sert l'état à tout l'arbre — une publication native réveille ses lecteurs, deux lectures
-consécutives rendent le même objet —, le nom sous lequel le module natif est demandé, et le fait que
-le config plugin rende la config de l'app hôte inchangée.
+consécutives rendent le même objet —, le nom sous lequel le module natif est demandé, le
+remplacement qui se superpose à l'emplacement libéré et s'en va à la fermeture, la traversée de la
+frontière — l'armement impératif descend au natif, `aspectRatio` y arrive sous le nom que le Swift
+lit —, et le fait que le config plugin rende la config de l'app hôte inchangée.
 
 > **Ce seam ne couvre aucune des cinq garanties de mécanisme.** De la garde de démontage il ne
 > verrouille que le *choix* du hook — `useLayoutEffect`, sans dépendances — et non sa correction :
@@ -119,7 +121,10 @@ Course : préparer, démarrer, **passer en arrière-plan** — la fenêtre s'ouv
 - `la vue est revenue à sa place, index N` — garantie 3. Sa négation est le mode d'échec du
   prototype : fenêtre fermée, vue restée dans un contrôleur mort **2 min 24 s**, arbre React troué
   tout ce temps sans que rien crie.
-- À l'écran, l'app doit être **intacte** au retour : le slot rempli, pas de trou.
+- À l'écran, l'app doit être **intacte** au retour : le slot rempli, pas de trou. Fenêtre encore
+  ouverte, il porte le remplacement — « Lecture dans la fenêtre flottante… » — et **il retrouve son
+  contenu à la fermeture, sans que rien n'ait bougé autour**. C'est là que se juge le remplacement :
+  l'app est au premier plan pendant que la fenêtre l'est aussi, et les deux s'y voient ensemble.
 
 > **Ne jamais conclure sur la fermeture depuis `xcrun devicectl`.** Piloter le premier plan depuis
 > le Mac ne reproduit pas le tap sur la fenêtre — c'est ce chemin qui a fait attribuer le délégué

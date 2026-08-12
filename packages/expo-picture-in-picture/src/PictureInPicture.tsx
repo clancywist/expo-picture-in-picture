@@ -1,8 +1,10 @@
 import { requireNativeViewManager } from 'expo-modules-core';
-import { useLayoutEffect, type ComponentType } from 'react';
+import { useLayoutEffect, type ComponentType, type ReactNode } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import ExpoPictureInPictureModule from './ExpoPictureInPictureModule';
 import type { PictureInPictureProps } from './PictureInPicture.types';
+import { usePictureInPicture } from './usePictureInPicture';
 
 type NativeEventHandler = (event: { nativeEvent: Record<string, never> }) => void;
 
@@ -62,6 +64,18 @@ const NativeView: ComponentType<NativeViewProps> =
   requireNativeViewManager<NativeViewProps>('ExpoPictureInPicture');
 
 /**
+ * Le remplacement est un composant à part, et ce n'est pas un découpage de confort : l'état de la
+ * projection change à chaque ouverture et à chaque fermeture, et le lire depuis l'hôte ferait
+ * re-rendre le **sous-arbre projeté** à chacune. Ici, rien n'est lu tant que l'app n'a pas donné de
+ * remplacement, et quand elle en donne un, seul lui re-rend.
+ */
+function Placeholder({ children }: { children: ReactNode }) {
+  const { isActive } = usePictureInPicture();
+
+  return isActive ? <View style={StyleSheet.absoluteFill}>{children}</View> : null;
+}
+
+/**
  * L'hôte de la projection : ce qu'il enveloppe part vivant dans la fenêtre Picture in Picture.
  *
  * **Armer n'ouvre pas la fenêtre.** `autoEnter` pose un abonnement permanent ; la fenêtre s'ouvre
@@ -89,6 +103,12 @@ const NativeView: ComponentType<NativeViewProps> =
  * Il se lit *l'utilisateur a tapé la fenêtre pour revenir dans l'app ; range ton UI*. La vue, elle,
  * revient à sa place quel que soit le chemin de fermeture, sans que l'app ait à s'en occuper.
  *
+ * **`placeholder` remplit l'emplacement libéré tant que la fenêtre est ouverte** — l'espace, lui,
+ * est réservé de toute façon : le layout est calculé sur l'arbre React, que la vue native ait été
+ * déplacée ou non, donc il n'y a de saut de mise en page ni à l'ouverture ni à la fermeture. Le
+ * défaut est le trou nu. Ce qui est passé ici **ne part pas dans la fenêtre** : c'est la seule
+ * portion de l'hôte qui reste chez l'app pendant la projection.
+ *
  * **La fenêtre prend la forme de l'élément tel qu'il apparaît dans l'app** : le ratio est dérivé du
  * slot mesuré, et `aspectRatio` prend le pas dessus quand l'app en impose un. Seule la *forme* est
  * transmise — iOS choisit librement l'échelle, de 145 à 418 px de large sur les relevés — mais il ne
@@ -102,6 +122,7 @@ function PictureInPictureHost({
   style,
   autoEnter,
   aspectRatio,
+  placeholder,
   onStart,
   onStop,
   onRestoreRequested,
@@ -109,17 +130,26 @@ function PictureInPictureHost({
   useUnmountGuard();
 
   return (
-    <NativeView
-      autoEnter={autoEnter ?? false}
-      windowAspectRatio={aspectRatio}
-      onStart={() => onStart?.()}
-      onStop={() => onStop?.()}
-      onRestoreRequested={() => respondToRestoreRequest(onRestoreRequested)}
-      style={style}>
-      {children}
-    </NativeView>
+    <View style={style}>
+      <NativeView
+        autoEnter={autoEnter ?? false}
+        windowAspectRatio={aspectRatio}
+        onStart={() => onStart?.()}
+        onStop={() => onStop?.()}
+        onRestoreRequested={() => respondToRestoreRequest(onRestoreRequested)}
+        style={styles.slot}>
+        {children}
+      </NativeView>
+      {placeholder ? <Placeholder>{placeholder}</Placeholder> : null}
+    </View>
   );
 }
+
+// `flexGrow` et non `flex` : ce dernier pose une base de 0, et l'hôte dont l'app n'a pas fixé la
+// hauteur — il se mesure alors sur son contenu — s'écraserait à rien.
+const styles = StyleSheet.create({
+  slot: { flexGrow: 1 },
+});
 
 /**
  * Arme la projection, plus tard et impérativement — l'hôte étant unique, la cible est sans
