@@ -219,6 +219,31 @@ Le réarmement (`6 · réarmer`) rouvre la fenêtre à la sortie suivante, et c'
 dépouillement borne chaque désarmement au réarmement qui le suit, pour ne pas prendre un second
 cycle pour un désarmement défait.
 
+### La course du ratio — l'œil, pas le dépouillement
+
+**Cette course se juge à l'écran.** Rien dans la trace ne dit de quelle taille iOS a fait la
+fenêtre : `pip/ratio/LxH` n'y consigne que la forme *demandée*, et la comparer à la fenêtre rendue
+est le travail de l'opérateur.
+
+Course : lancer l'app, taper `7 · changer la forme du slot` autant de fois qu'il faut pour atteindre
+la forme voulue — la ligne sous l'état la nomme — puis **passer en arrière-plan** et regarder la
+fenêtre. Revenir, changer de forme, ressortir. Quatre formes à parcourir :
+
+| forme | ce que la fenêtre doit rendre |
+|---|---|
+| slot par défaut | la forme du slot tel qu'il est à l'écran |
+| barre plate | **une barre**, très plate — pas un rectangle ramené vers le carré |
+| vignette haute | **une vignette**, plus haute que large |
+| ratio imposé | deux fois plus large que haute, **quelle que soit la forme du slot** |
+
+Les deux formes extrêmes sont là pour prouver l'**absence de clamp**, mesurée à ~0,5 % près sur le
+prototype : 5,417 demandé rend 5,429, et 0,400 rend 0,399. Une fenêtre qui reviendrait vers le carré
+sur l'une ou l'autre est le seul échec que cette course puisse constater.
+
+> **Changer la forme fenêtre ouverte ne prouve rien** : le ratio n'est relu que tant que la vue est
+> chez l'app — projetée, `bounds` est celui de la fenêtre PiP et non du slot. C'est l'ouverture
+> *suivante* qui porte la nouvelle forme.
+
 ### L'état observable — aucune course à lui
 
 **Toutes les courses en publient** : l'hôte s'arme, la fenêtre s'ouvre, elle se ferme, l'app désarme

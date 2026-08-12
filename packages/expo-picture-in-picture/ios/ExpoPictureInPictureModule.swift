@@ -54,6 +54,10 @@ public class ExpoPictureInPictureModule: Module {
       Prop("autoEnter") { (view: ExpoPictureInPictureView, autoEnter: Bool) in
         view.autoEnter = autoEnter
       }
+
+      Prop("windowAspectRatio") { (view: ExpoPictureInPictureView, ratio: Double?) in
+        view.windowAspectRatio = ratio.map { CGFloat($0) }
+      }
     }
 
     // Harnais de trace — surface de mainteneur, éteinte par défaut. Voir `PipTrace.swift`.

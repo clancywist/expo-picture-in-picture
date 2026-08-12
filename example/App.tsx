@@ -11,6 +11,17 @@ const CYCLE_MS = 3000;
 
 const oui = (value: boolean) => (value ? 'oui' : 'non');
 
+// Les deux formes extrêmes du relevé, plus le ratio imposé qui doit prendre le pas sur elles.
+// **Les tailles sont données par leur ratio, jamais par leur échelle** : iOS ne retient que la
+// forme et choisit lui-même la taille de la fenêtre, donc une vignette de 100 × 250 prouve
+// exactement ce que 120 × 300 a prouvé — et laisse les commandes à portée sur un petit écran.
+const SHAPES = [
+  { name: 'slot par défaut', shape: null, aspectRatio: undefined },
+  { name: 'barre plate', shape: { height: 72 }, aspectRatio: undefined },
+  { name: 'vignette haute · 0,40', shape: { height: 250, width: 100 }, aspectRatio: undefined },
+  { name: 'ratio imposé · 2,00', shape: null, aspectRatio: 2 },
+] as const;
+
 // Le contenu monte et démonte des enfants à chaque seconde parce que c'est le seul moyen de le
 // faire fenêtre ouverte, app en arrière-plan, là où aucun appui de l'opérateur ne peut aller.
 function Ticker() {
@@ -66,6 +77,8 @@ export default function App() {
   const [hostMounted, setHostMounted] = useState(true);
   const [unmountArmed, setUnmountArmed] = useState(false);
   const [pinned, setPinned] = useState(true);
+  const [shapeIndex, setShapeIndex] = useState(0);
+  const shape = SHAPES[shapeIndex];
 
   // Ce que l'app **lit** de l'état, et non ce que le natif publie : le dépouillement confronte les
   // deux, et c'est de là que sort le verdict sur la chaîne KVO → événement → hook.
@@ -98,6 +111,15 @@ export default function App() {
           : 'dépinglé — repasser en arrière-plan : rien ne doit s’ouvrir'
       );
     })();
+  };
+
+  // La forme se change **fenêtre fermée** : le ratio est relu tant que la vue est chez l'app, et
+  // c'est l'ouverture suivante qui montre ce qu'iOS en a fait.
+  const cycleShape = () => {
+    const next = (shapeIndex + 1) % SHAPES.length;
+    setShapeIndex(next);
+    void unstable_trace.tap(`forme/${next}`);
+    setJournal(`forme « ${SHAPES[next].name} » — ressortir pour voir la fenêtre la prendre`);
   };
 
   const toggleUnmount = () => {
@@ -156,7 +178,8 @@ export default function App() {
       {hostMounted ? (
         <PictureInPicture
           autoEnter
-          style={styles.slot}
+          aspectRatio={shape.aspectRatio}
+          style={[styles.slot, shape.shape]}
           onStart={() => {
             void unstable_trace.mark('pip/onStart');
             setJournal('fenêtre ouverte — le sous-arbre est projeté');
@@ -175,7 +198,7 @@ export default function App() {
           <Ticker />
         </PictureInPicture>
       ) : (
-        <View style={styles.slot} />
+        <View style={[styles.slot, shape.shape]} />
       )}
 
       <View style={styles.readout}>
@@ -186,7 +209,7 @@ export default function App() {
         </Text>
         <Text style={styles.reason}>
           {route === 'accueil'
-            ? (pip.unavailabilityReason ?? 'disponible')
+            ? `${pip.unavailabilityReason ?? 'disponible'} · ${shape.name}`
             : 'la fenêtre doit être restée ouverte'}
         </Text>
       </View>
@@ -212,6 +235,7 @@ export default function App() {
           onPress={togglePin}
           disabled={!pip.isSupported}
         />
+        <Command label="7 · changer la forme du slot" onPress={cycleShape} />
       </View>
 
       <Text style={styles.journal}>{journal}</Text>

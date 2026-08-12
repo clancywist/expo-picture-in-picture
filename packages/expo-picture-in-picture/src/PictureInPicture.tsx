@@ -8,6 +8,8 @@ type NativeEventHandler = (event: { nativeEvent: Record<string, never> }) => voi
 
 type NativeViewProps = Pick<PictureInPictureProps, 'children' | 'style'> & {
   autoEnter: boolean;
+  /** `aspectRatio` est aussi un style Yoga : côté natif, la prop porte ce qu'elle décrit vraiment. */
+  windowAspectRatio?: number;
   onStart: NativeEventHandler;
   onStop: NativeEventHandler;
   onRestoreRequested: NativeEventHandler;
@@ -87,6 +89,11 @@ const NativeView: ComponentType<NativeViewProps> =
  * Il se lit *l'utilisateur a tapé la fenêtre pour revenir dans l'app ; range ton UI*. La vue, elle,
  * revient à sa place quel que soit le chemin de fermeture, sans que l'app ait à s'en occuper.
  *
+ * **La fenêtre prend la forme de l'élément tel qu'il apparaît dans l'app** : le ratio est dérivé du
+ * slot mesuré, et `aspectRatio` prend le pas dessus quand l'app en impose un. Seule la *forme* est
+ * transmise — iOS choisit librement l'échelle, de 145 à 418 px de large sur les relevés — mais il ne
+ * clampe pas : une barre plate comme une vignette haute sont accordées, à ~0,5 % près.
+ *
  * **Réserve héritée, non résolue** : les enfants gardent les dimensions calculées pour la
  * géométrie d'origine, pas pour celle de la fenêtre. Un hôte de taille fixe est le seul cas testé.
  */
@@ -94,6 +101,7 @@ function PictureInPictureHost({
   children,
   style,
   autoEnter,
+  aspectRatio,
   onStart,
   onStop,
   onRestoreRequested,
@@ -103,6 +111,7 @@ function PictureInPictureHost({
   return (
     <NativeView
       autoEnter={autoEnter ?? false}
+      windowAspectRatio={aspectRatio}
       onStart={() => onStart?.()}
       onStop={() => onStop?.()}
       onRestoreRequested={() => respondToRestoreRequest(onRestoreRequested)}

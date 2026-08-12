@@ -86,6 +86,19 @@ describe('hôte de projection', () => {
   });
 });
 
+// La prop publique et la prop native ne portent pas le même nom, et l'écart est délibéré :
+// `aspectRatio` est aussi un style Yoga, alors que celle-ci ne décrit que la fenêtre. Un renommage
+// d'un seul côté ne casse aucun build et ne se verrait que sur device, à la forme de la fenêtre.
+describe('ratio de la fenêtre', () => {
+  it('laisse la fenêtre prendre la forme du slot quand rien n’est imposé', async () => {
+    expect((await render({})).props.windowAspectRatio).toBeUndefined();
+  });
+
+  it('transmet au natif le ratio que l’app impose', async () => {
+    expect((await render({ aspectRatio: 390 / 72 })).props.windowAspectRatio).toBe(390 / 72);
+  });
+});
+
 // L'utilisateur a tapé la fenêtre — il n'y a pas d'autre chemin de retour. Répondre au système
 // n'est jamais à la charge de l'app : ce qui se vérifie ici, c'est que la lib répond quoi qu'elle
 // fasse. Sans réponse, iOS ne ferme pas la fenêtre et la vue reste orpheline hors de l'arbre React.

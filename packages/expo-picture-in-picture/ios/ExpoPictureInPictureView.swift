@@ -29,6 +29,15 @@ public class ExpoPictureInPictureView: ExpoView {
     }
   }
 
+  /// Le ratio imposé par l'app, qui prend le pas sur celui du slot. `nil` — le défaut — laisse la
+  /// fenêtre adopter la forme de l'élément tel qu'il apparaît dans l'app.
+  var windowAspectRatio: CGFloat? {
+    didSet {
+      guard windowAspectRatio != oldValue else { return }
+      PipProjection.shared.updateWindowRatio()
+    }
+  }
+
   weak var projectionHost: UIView?
 
   public required init(appContext: AppContext? = nil) {
@@ -44,6 +53,7 @@ public class ExpoPictureInPictureView: ExpoView {
     }
     super.layoutSubviews()
     armIfPossible()
+    PipProjection.shared.updateWindowRatio()
   }
 
   /// Dit qui détient la vue à chaque mouvement — le seul instrument qui montre le mécanisme à

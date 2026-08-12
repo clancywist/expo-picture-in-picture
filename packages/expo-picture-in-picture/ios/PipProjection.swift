@@ -118,9 +118,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
       projectionHost.bottomAnchor.constraint(equalTo: root.bottomAnchor)
     ])
 
-    // `AVPictureInPictureVideoCallViewController` est un `UIViewController` nu, sans API propre :
-    // `preferredContentSize` est le seul levier de taille de la fenêtre.
-    callViewController.preferredContentSize = host.bounds.size
+    callViewController.preferredContentSize = Self.windowContentSize(for: host)
 
     let source = AVPictureInPictureController.ContentSource(
       activeVideoCallSourceView: host,
@@ -229,6 +227,33 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     publishState()
 
     PipTrace.shared.log("pip/desarme")
+  }
+
+  /// `AVPictureInPictureVideoCallViewController` est un `UIViewController` nu, sans API propre :
+  /// `preferredContentSize` est le seul levier de taille de la fenêtre. Et la fenêtre n'en emporte
+  /// que la **forme** — iOS choisit librement l'échelle, de 145 à 418 px de large sur les relevés —
+  /// mais il ne clampe pas : 5,417 demandé rend 5,429, et 0,400 rend 0,399.
+  ///
+  /// Le repli du slot nul n'existe pas, et son absence est délibérée : l'armement attend une passe
+  /// de layout qui pose un rectangle non nul, donc aucun chemin n'arrive ici avec un slot à zéro.
+  private static func windowContentSize(for host: ExpoPictureInPictureView) -> CGSize {
+    let slot = host.bounds.size
+    guard let ratio = host.windowAspectRatio, ratio > 0 else { return slot }
+    return CGSize(width: slot.height * ratio, height: slot.height)
+  }
+
+  /// Relit la forme demandée — le slot a pu être redimensionné, l'app a pu imposer un ratio.
+  ///
+  /// **Jamais pendant la projection** : `bounds` est alors celui de la fenêtre PiP et non du slot,
+  /// et en dériver le ratio le ferait se poursuivre lui-même à chaque passe.
+  func updateWindowRatio() {
+    guard let callViewController, let host, host.projectionHost == nil else { return }
+
+    let size = Self.windowContentSize(for: host)
+    guard size != callViewController.preferredContentSize else { return }
+    callViewController.preferredContentSize = size
+
+    PipTrace.shared.log(String(format: "pip/ratio/%.0fx%.0f", size.width, size.height))
   }
 
   /// Publie l'état vers l'app — **thread principal uniquement**, c'est là que KVO et AVKit vivent.
