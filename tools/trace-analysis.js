@@ -395,131 +395,140 @@ function analyse(text) {
   };
 }
 
-function formatReport(report) {
-  const out = [];
-  const ok = (yes) => (yes ? '✓' : '✗');
-  const num = (value, digits = 1) => (value === null || value === undefined ? '—' : value.toFixed(digits));
+const ok = (yes) => (yes ? '✓' : '✗');
+const num = (value, digits = 1) =>
+  value === null || value === undefined ? '—' : value.toFixed(digits);
 
-  out.push('=== course ===');
-  out.push('  canal        fichier local sur le device — la perte du réseau ne l’affecte pas');
-  if (report.header) out.push(`  ouverture    ${report.header.replace('trace/open/', '')}`);
-  out.push(`  montre       ${report.span.firstWall} → ${report.span.lastWall}`);
-  out.push(
+function sectionCourse(report) {
+  const lines = [
+    '=== course ===',
+    '  canal        fichier local sur le device — la perte du réseau ne l’affecte pas',
+  ];
+  if (report.header) lines.push(`  ouverture    ${report.header.replace('trace/open/', '')}`);
+  lines.push(`  montre       ${report.span.firstWall} → ${report.span.lastWall}`);
+  lines.push(
     `  durée        ${num(report.span.monoSeconds, 0)} s monotones, ` +
       `${num(report.span.wallSeconds, 0)} s de montre`
   );
-  out.push(`  lignes       ${report.file.lines}${report.file.malformed ? ` (+${report.file.malformed} illisibles)` : ''}`);
+  lines.push(`  lignes       ${report.file.lines}${report.file.malformed ? ` (+${report.file.malformed} illisibles)` : ''}`);
   for (const run of report.runs) {
-    out.push(`  course       « ${run.label} » ${num(run.from, 0)} → ${num(run.to, 0)} s${run.ended ? '' : ' (jamais close)'}`);
+    lines.push(`  course       « ${run.label} » ${num(run.from, 0)} → ${num(run.to, 0)} s${run.ended ? '' : ' (jamais close)'}`);
   }
+  return lines;
+}
 
-  out.push('');
-  out.push('=== verdict ===');
-  out.push(`  ${ok(report.closed.ok)} ${report.closed.detail}`);
-  out.push(
+function verdictIntegrite(report) {
+  const lines = [
+    `  ${ok(report.closed.ok)} ${report.closed.detail}`,
     `  ${ok(report.file.sequenceHoles.length === 0)} ` +
       (report.file.sequenceHoles.length
         ? `${report.file.sequenceHoles.length} trou(s) dans les numéros de ligne — des écritures ont été perdues`
-        : 'aucune ligne perdue : les numéros de ligne se suivent')
-  );
-  if (report.span.sleptDetail) out.push(`  ! ${report.span.sleptDetail}`);
+        : 'aucune ligne perdue : les numéros de ligne se suivent'),
+  ];
+  if (report.span.sleptDetail) lines.push(`  ! ${report.span.sleptDetail}`);
+  return lines;
+}
 
-  for (const [name, data] of Object.entries(report.instruments)) {
-    if (!data.observed) {
-      out.push(`  ✗ ${name} — ${data.label} : aucun relevé, instrument absent de la trace`);
-      continue;
-    }
-    out.push(
-      `  ${ok(data.skipped.length === 0)} ${name} — ${data.label} : ${data.observed} relevés, ` +
+function verdictInstruments(report) {
+  return Object.entries(report.instruments).map(([name, data]) =>
+    data.observed
+      ? `  ${ok(data.skipped.length === 0)} ${name} — ${data.label} : ${data.observed} relevés, ` +
         `${data.first} → ${data.last}` +
         (data.skipped.length ? `, ${data.skipped.length} numéro(s) sauté(s) : ${data.skipped.slice(0, 12).join(', ')}` : ', aucun numéro sauté')
-    );
-  }
+      : `  ✗ ${name} — ${data.label} : aucun relevé, instrument absent de la trace`
+  );
+}
 
+function verdictSousArbre(report) {
   const projected = report.projection;
   if (!projected.observed) {
-    out.push(
+    return [
       '  ! sous-arbre projeté jamais relevé — le contenu de la course ne s’est pas marqué, ' +
-        'rien ici ne dit s’il a rendu'
-    );
-  } else {
-    out.push(
-      `  ${ok(projected.skipped.length === 0)} sous-arbre projeté : ${projected.observed} rendus, ` +
-        `${projected.first} → ${projected.last}` +
-        (projected.skipped.length
-          ? `, ${projected.skipped.length} rendu(s) sauté(s) : ${projected.skipped.slice(0, 12).join(', ')}`
-          : ', aucun rendu sauté')
-    );
-    out.push(
-      projected.childCounts.length > 1
-        ? `  ✓ enfants montés et démontés pendant la course : ${projected.childCounts.join(', ')}`
-        : `  ! enfants toujours ${projected.childCounts[0]} — la structure du sous-arbre n’a pas ` +
-          'bougé, le remontage d’enfants n’a pas été exercé'
-    );
+        'rien ici ne dit s’il a rendu',
+    ];
+  }
+  return [
+    `  ${ok(projected.skipped.length === 0)} sous-arbre projeté : ${projected.observed} rendus, ` +
+      `${projected.first} → ${projected.last}` +
+      (projected.skipped.length
+        ? `, ${projected.skipped.length} rendu(s) sauté(s) : ${projected.skipped.slice(0, 12).join(', ')}`
+        : ', aucun rendu sauté'),
+    projected.childCounts.length > 1
+      ? `  ✓ enfants montés et démontés pendant la course : ${projected.childCounts.join(', ')}`
+      : `  ! enfants toujours ${projected.childCounts[0]} — la structure du sous-arbre n’a pas ` +
+        'bougé, le remontage d’enfants n’a pas été exercé',
+  ];
+}
+
+function verdictFenetre(report) {
+  if (!report.window.length) {
+    return ['  ! aucune projection dans cette trace — rien ici ne dit ce qu’est devenue la vue'];
   }
 
-  if (!report.window.length) {
-    out.push('  ! aucune projection dans cette trace — rien ici ne dit ce qu’est devenue la vue');
-  }
-  for (const episode of report.window) {
+  return report.window.flatMap((episode) => {
     const sansAncre = `${num(episode.seconds, 0)} s sans ancre dans l’arbre de l’app`;
-    if (episode.open) {
-      out.push(`  ✓ fenêtre encore ouverte à la fin de la trace : ${sansAncre}`);
-      continue;
-    }
-    out.push(
+    if (episode.open) return [`  ✓ fenêtre encore ouverte à la fin de la trace : ${sansAncre}`];
+    return [
       episode.restoreRequested
         ? `  ✓ fenêtre tenue ${sansAncre}, fermée sur demande de retour`
-        : `  ✗ fenêtre tenue ${sansAncre}, puis fermée seule — personne n’a demandé à revenir`
-    );
-    out.push(
+        : `  ✗ fenêtre tenue ${sansAncre}, puis fermée seule — personne n’a demandé à revenir`,
       episode.restoredAt !== null
         ? `  ✓ la vue est revenue à sa place, index ${episode.restoredAt}`
         : '  ✗ la vue n’est pas revenue — orpheline dans un contrôleur fermé, arbre React troué' +
-          (episode.orphaned ? ' : son parent React avait disparu' : '')
-    );
+          (episode.orphaned ? ' : son parent React avait disparu' : ''),
+    ];
+  });
+}
+
+function verdictSilences(report) {
+  if (!report.silences.length) {
+    return ['  ✓ aucun silence : les trois instruments ont écrit sans interruption'];
   }
 
-  if (!report.silences.length) {
-    out.push('  ✓ aucun silence : les trois instruments ont écrit sans interruption');
-  }
-  for (const silence of report.silences) {
-    out.push(`  ✗ ${silence.fromWall} → ${silence.toWall} (${num(silence.seconds, 0)} s) — ${silence.label}`);
+  return report.silences.flatMap((silence) => {
+    const lines = [
+      `  ✗ ${silence.fromWall} → ${silence.toWall} (${num(silence.seconds, 0)} s) — ${silence.label}`,
+    ];
     const env = silence.environment;
     if (env) {
-      out.push(
+      lines.push(
         `      au bord : écran ${num(env.bright, 2)} · scène ${env.scene} · ` +
           `données protégées ${env.pdata} · éco d’énergie ${env.lpm} · thermique ${env.therm}`
       );
     }
-  }
+    return lines;
+  });
+}
 
+function verdictAncre(report) {
   if (!report.anchor.observed) {
-    out.push('  ! ancre jamais relevée : aucun hôte monté, ou trace antérieure au relevé d’ancre');
-  } else if (!report.anchor.changes.length) {
-    out.push('  ✓ l’ancre n’a pas bougé pendant les courses');
-  } else {
-    for (const change of report.anchor.changes) {
-      out.push(
-        `  ✗ ${change.wall} l’ancre a changé pendant une course : ${change.field} ` +
-          `${change.from} → ${change.to} — la course a mesuré autre chose que ce qu’elle croyait`
-      );
-    }
+    return ['  ! ancre jamais relevée : aucun hôte monté, ou trace antérieure au relevé d’ancre'];
   }
+  if (!report.anchor.changes.length) {
+    return ['  ✓ l’ancre n’a pas bougé pendant les courses'];
+  }
+  return report.anchor.changes.map(
+    (change) =>
+      `  ✗ ${change.wall} l’ancre a changé pendant une course : ${change.field} ` +
+      `${change.from} → ${change.to} — la course a mesuré autre chose que ce qu’elle croyait`
+  );
+}
 
-  out.push('');
-  out.push('=== étapes (appuis) ===');
-  if (!report.steps.length) out.push('  aucun appui — la course n’a pas été pilotée depuis l’app');
-  for (const step of report.steps) out.push(`  ${step.wall}  ${step.n}. ${step.name}`);
+function sectionEtapes(report) {
+  const lines = ['=== étapes (appuis) ==='];
+  if (!report.steps.length) lines.push('  aucun appui — la course n’a pas été pilotée depuis l’app');
+  for (const step of report.steps) lines.push(`  ${step.wall}  ${step.n}. ${step.name}`);
+  return lines;
+}
 
-  out.push('');
-  out.push('=== régime ===');
+function sectionRegime(report) {
+  const lines = ['=== régime ==='];
   for (const run of report.regimes) {
     if (!run.seconds) {
-      out.push(`  « ${run.label} » — ${run.samples} échantillon(s), trop peu pour un régime`);
+      lines.push(`  « ${run.label} » — ${run.samples} échantillon(s), trop peu pour un régime`);
       continue;
     }
-    out.push(
+    lines.push(
       `  « ${run.label} » ${run.samples} échantillons sur ${num(run.seconds, 0)} s\n` +
         `      images     médiane ${num(run.fpsMedian)}/s, min ${num(run.fpsMin)}/s\n` +
         `      CPU        ${num(run.cpuPercent)} % moyen, thermique ${run.thermal}\n` +
@@ -529,8 +538,27 @@ function formatReport(report) {
         `pente ${num(run.memorySlopePerMinute, 2)} MB/min`
     );
   }
+  return lines;
+}
 
-  return out.join('\n');
+// Le verdict d'abord, les chiffres ensuite : chaque bloc est indépendant des autres et rend ses
+// lignes, pour qu'un ticket qui ajoute un verdict n'ait pas à traverser les six déjà là.
+function formatReport(report) {
+  return [
+    ...sectionCourse(report),
+    '',
+    '=== verdict ===',
+    ...verdictIntegrite(report),
+    ...verdictInstruments(report),
+    ...verdictSousArbre(report),
+    ...verdictFenetre(report),
+    ...verdictSilences(report),
+    ...verdictAncre(report),
+    '',
+    ...sectionEtapes(report),
+    '',
+    ...sectionRegime(report),
+  ].join('\n');
 }
 
 module.exports = { analyse, formatReport, parseTrace, SILENCE_SECONDS };
