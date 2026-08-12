@@ -5,6 +5,10 @@ import { Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 
 const RUN = 'demo';
 
+// Assez pour que la fenêtre soit ouverte et stable avant le démontage, et pour que l'hôte soit
+// revenu avant le passage en arrière-plan suivant.
+const CYCLE_MS = 3000;
+
 const oui = (value: boolean) => (value ? 'oui' : 'non');
 
 // Le contenu monte et démonte des enfants à chaque seconde parce que c'est le seul moyen de le
@@ -47,6 +51,8 @@ export default function App() {
   const pip = usePictureInPicture();
   const [journal, setJournal] = useState('trace éteinte');
   const [route, setRoute] = useState<'accueil' | 'ailleurs'>('accueil');
+  const [hostMounted, setHostMounted] = useState(true);
+  const [unmountArmed, setUnmountArmed] = useState(false);
 
   // L'hôte reste monté au-dessus de cet écran, sinon la course confondrait la garantie 5 avec le
   // démontage de l'hôte, qui est une autre garantie.
@@ -54,6 +60,26 @@ export default function App() {
     const next = route === 'accueil' ? 'ailleurs' : 'accueil';
     setRoute(next);
     void unstable_trace.tap(`route/${next}`);
+  };
+
+  const armUnmount = () => {
+    const next = !unmountArmed;
+    setUnmountArmed(next);
+    void unstable_trace.tap(`demontage/${next ? 'arme' : 'desarme'}`);
+  };
+
+  // Démonter l'hôte fenêtre ouverte demande d'être en arrière-plan, là où **aucun appui de
+  // l'opérateur ne peut aller** : le geste s'arme avant de sortir de l'app, et c'est l'ouverture de
+  // la fenêtre qui le déclenche. Le timer ne pilote pas la course, il *est* le geste mesuré — s'il
+  // gèle, c'est que le PiP n'a pas tenu le processus, et le dépouillement le dira au lieu de le
+  // taire. L'hôte revient ensuite, sans quoi l'app n'aurait plus d'ancre à armer.
+  const unmountHost = () => {
+    setHostMounted(false);
+    setJournal('hôte démonté sous fenêtre ouverte — la garde a la main');
+    setTimeout(() => {
+      setHostMounted(true);
+      setJournal('hôte remonté — repasser en arrière-plan pour un autre démontage');
+    }, CYCLE_MS);
   };
 
   const prepare = () => {
@@ -89,25 +115,30 @@ export default function App() {
       {/* L'ancre est posée à un emplacement fixe et n'entre jamais dans une vue défilante :
           atteindre une commande ne doit pas pouvoir déplacer la variable mesurée. Deux courses du
           prototype ont mesuré « hors écran » en croyant mesurer « à l'écran » pour l'avoir oublié. */}
-      <PictureInPicture
-        autoEnter
-        style={styles.slot}
-        onStart={() => {
-          void unstable_trace.mark('pip/onStart');
-          setJournal('fenêtre ouverte — le sous-arbre est projeté');
-        }}
-        onStop={() => {
-          void unstable_trace.mark('pip/onStop');
-          setJournal('fenêtre fermée — la vue est revenue à sa place');
-        }}
-        onRestoreRequested={async () => {
-          await unstable_trace.mark('pip/onRestoreRequested');
-          setRoute('accueil');
-          setJournal('retour demandé — l’app a rangé son UI');
-        }}
-      >
-        <Ticker />
-      </PictureInPicture>
+      {hostMounted ? (
+        <PictureInPicture
+          autoEnter
+          style={styles.slot}
+          onStart={() => {
+            void unstable_trace.mark('pip/onStart');
+            setJournal('fenêtre ouverte — le sous-arbre est projeté');
+            if (unmountArmed) setTimeout(unmountHost, CYCLE_MS);
+          }}
+          onStop={() => {
+            void unstable_trace.mark('pip/onStop');
+            setJournal('fenêtre fermée — la vue est revenue à sa place');
+          }}
+          onRestoreRequested={async () => {
+            await unstable_trace.mark('pip/onRestoreRequested');
+            setRoute('accueil');
+            setJournal('retour demandé — l’app a rangé son UI');
+          }}
+        >
+          <Ticker />
+        </PictureInPicture>
+      ) : (
+        <View style={styles.slot} />
+      )}
 
       <View style={styles.readout}>
         <Text style={styles.state}>
@@ -129,6 +160,14 @@ export default function App() {
         <Command
           label={route === 'accueil' ? '4 · naviguer ailleurs' : '4 · revenir à l’accueil'}
           onPress={navigate}
+        />
+        <Command
+          label={
+            unmountArmed
+              ? '5 · ne plus démonter l’hôte à l’ouverture'
+              : '5 · démonter l’hôte à l’ouverture'
+          }
+          onPress={armUnmount}
         />
       </View>
 

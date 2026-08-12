@@ -15,6 +15,12 @@ public class ExpoPictureInPictureModule: Module {
       PipProjection.shared.finishRestore()
     }.runOnQueue(.main)
 
+    // Asynchrone, et c'est établi : le cleanup de layout qui l'appelle court avant que Fabric
+    // n'empile sa transaction de démontage sur cette même queue, donc ce bloc y arrive avant elle.
+    AsyncFunction("prepareUnmount") {
+      PipProjection.shared.prepareUnmount()
+    }.runOnQueue(.main)
+
     View(ExpoPictureInPictureView.self) {
       Events("onStart", "onStop", "onRestoreRequested")
 

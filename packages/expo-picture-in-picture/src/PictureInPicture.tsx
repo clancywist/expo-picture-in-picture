@@ -1,5 +1,5 @@
 import { requireNativeViewManager } from 'expo-modules-core';
-import type { ComponentType } from 'react';
+import { useLayoutEffect, type ComponentType } from 'react';
 
 import ExpoPictureInPictureModule from './ExpoPictureInPictureModule';
 import type { PictureInPictureProps } from './PictureInPicture.types';
@@ -29,6 +29,31 @@ async function respondToRestoreRequest(
   } finally {
     await ExpoPictureInPictureModule.finishRestore();
   }
+}
+
+/**
+ * **La garde de démontage.** Démonter l'hôte pendant que la fenêtre est projetée laisserait Fabric
+ * détruire une vue qui n'est plus chez le parent qu'il lui connaît. Les deux modes d'échec ne se
+ * ressemblent pas et c'est ce qui rend cette garde indispensable : en **Debug** l'assertion de
+ * `RCTViewComponentView` plante l'app en nommant les deux vues, en **Release** la fenêtre se vide
+ * en silence — le bug est alors invisible en production. Le cleanup remet donc la vue en place
+ * d'abord, et laisse ensuite le démontage se poursuivre.
+ *
+ * **`useLayoutEffect`, jamais `useEffect`, et l'`async` suffit** : le cleanup court dans
+ * `commitMutationEffects`, *avant* que Fabric n'empile sa transaction de démontage sur la main
+ * queue, donc un bloc posté depuis là y arrive encore avant — marge relevée sur device, 5 à 7 ms.
+ * Un cleanup passif courrait après le démontage et ne garderait rien.
+ *
+ * Sans dépendances : elles feraient courir le cleanup au premier changement de prop, c'est-à-dire
+ * rendraient la vue à l'app fenêtre encore ouverte.
+ */
+function useUnmountGuard(): void {
+  useLayoutEffect(
+    () => () => {
+      void ExpoPictureInPictureModule.prepareUnmount();
+    },
+    []
+  );
 }
 
 const NativeView: ComponentType<NativeViewProps> =
@@ -61,6 +86,8 @@ function PictureInPictureHost({
   onStop,
   onRestoreRequested,
 }: PictureInPictureProps) {
+  useUnmountGuard();
+
   return (
     <NativeView
       autoEnter={autoEnter ?? false}

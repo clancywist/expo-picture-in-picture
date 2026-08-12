@@ -151,6 +151,16 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     PipTrace.shared.log("pip/restitution/idx=\(index)")
   }
 
+  /// La garde de démontage — garantie 4. React s'apprête à détruire l'hôte : la vue projetée rentre
+  /// d'abord, et le démontage se poursuit ensuite sur une vue rangée à sa place.
+  ///
+  /// L'entrée est tracée même quand rien n'est projeté : c'est ce qui permet au dépouillement de
+  /// distinguer un démontage ordinaire d'un démontage qui a réellement exercé la garantie.
+  func prepareUnmount() {
+    PipTrace.shared.log("pip/demontage/garde")
+    restoreProjectedView()
+  }
+
   /// Répond au système. La lib répond **toujours** « restauré », après le callback de l'app : le
   /// booléen est sans effet observable sur cette route — `false` et `true` sont séparés de 7 ms sur
   /// le `didStop` qui suit — et répondre n'est jamais à la charge de l'app.

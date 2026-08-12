@@ -2,20 +2,45 @@ import type { ReactElement } from 'react';
 
 const mockRequireNativeViewManager = jest.fn(() => 'NativeView');
 const mockFinishRestore = jest.fn();
+const mockPrepareUnmount = jest.fn();
+const mockLayoutEffects: { effect: () => (() => void) | void; deps: unknown[] }[] = [];
 
 jest.mock('expo-modules-core', () => ({
   requireNativeViewManager: mockRequireNativeViewManager,
-  requireNativeModule: () => ({ finishRestore: mockFinishRestore }),
+  requireNativeModule: () => ({
+    finishRestore: mockFinishRestore,
+    prepareUnmount: mockPrepareUnmount,
+  }),
 }));
 
-// L'hôte est appelé comme une fonction plutôt que rendu : ce seam n'a pas de moteur de rendu, et
-// ce qui se vérifie ici est exactement ce que l'hôte passe à la vue native, pas ce qu'il affiche.
+// Ce seam n'a pas de moteur de rendu — il n'a donc pas non plus de dispatcher de hooks, et
+// `useLayoutEffect` est posé ici. C'est aussi ce qui fait de lui l'oracle du *choix* du hook : une
+// garde repassée en `useEffect` n'enregistrerait plus rien et les démontages ci-dessous tomberaient.
+// Il ne dit en revanche rien de l'ordonnancement réel, qui est la seule chose qui la rend correcte.
+jest.mock('react', () => ({
+  ...jest.requireActual('react'),
+  useLayoutEffect: (effect: () => () => void, deps: unknown[]) =>
+    mockLayoutEffects.push({ effect, deps }),
+}));
+
+beforeEach(() => {
+  mockLayoutEffects.length = 0;
+  mockPrepareUnmount.mockReset();
+});
+
+// L'hôte est appelé comme une fonction plutôt que rendu : ce qui se vérifie ici est exactement ce
+// que l'hôte passe à la vue native, pas ce qu'il affiche.
 async function render(props: Record<string, unknown>): Promise<ReactElement> {
   const { PictureInPicture } = await import('../src/PictureInPicture');
   return (PictureInPicture as unknown as (p: Record<string, unknown>) => ReactElement)({
     children: null,
     ...props,
   });
+}
+
+/** Fait courir les effets de layout enregistrés et rend leurs cleanups — le démontage de l'hôte. */
+function runLayoutEffects(): (() => void)[] {
+  return mockLayoutEffects.map(({ effect }) => effect()).filter((cleanup) => cleanup !== undefined);
 }
 
 describe('hôte de projection', () => {
@@ -96,5 +121,31 @@ describe('demande de retour dans l’app', () => {
       'route inconnue'
     );
     expect(mockFinishRestore).toHaveBeenCalled();
+  });
+});
+
+// Le développeur démonte son hôte — logout, changement de route, remontage à chaud — pendant que la
+// fenêtre est projetée.
+describe('garde de démontage', () => {
+  it('remet la vue en place quand l’hôte est démonté', async () => {
+    await render({});
+
+    for (const cleanup of runLayoutEffects()) cleanup();
+
+    expect(mockPrepareUnmount).toHaveBeenCalled();
+  });
+
+  it('ne remet rien en place tant que l’hôte est monté', async () => {
+    await render({});
+
+    runLayoutEffects();
+
+    expect(mockPrepareUnmount).not.toHaveBeenCalled();
+  });
+
+  it('pose la garde une fois pour toutes, et non à chaque rendu', async () => {
+    await render({ autoEnter: true, onStart: jest.fn() });
+
+    expect(mockLayoutEffects).toEqual([{ effect: expect.any(Function), deps: [] }]);
   });
 });

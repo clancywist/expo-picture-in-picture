@@ -253,6 +253,114 @@ describe('cycle de la fenêtre', () => {
   });
 });
 
+describe('garde de démontage', () => {
+  // L'ordre exact que la garde existe pour produire : son entrée, la remise en place, puis le
+  // démontage Fabric. C'est cet ordre-là qui est l'objet de la mesure, pas la présence des lignes.
+  //
+  // Ce démontage-ci s'écrit, donc ce fixture est celui d'un build **Release** : en Debug
+  // l'assertion précède `removeFromSuperview` et emporte le processus avant la ligne de démontage.
+  function unmountUnderWindow({ guard = true, restitution = 'pip/restitution/idx=3', survives = true } = {}) {
+    const life = [
+      { mono: 2, msg: 'pip/didStart' },
+      { mono: 2.1, msg: 'pip/projection/idx=3/enfants=2' },
+    ];
+    if (guard) life.push({ mono: 6, msg: 'pip/demontage/garde' });
+    if (guard && restitution) {
+      life.push({ mono: 6.01, msg: 'view/willMove/de=PipProjectionHost/vers=RCTViewComponentView' });
+      life.push({ mono: 6.02, msg: restitution });
+    }
+    life.push({ mono: 6.03, msg: 'view/willMove/de=RCTViewComponentView/vers=nil' });
+    // AVKit ne ferme qu'ensuite : la source de l'auto-inline vient de mourir. Sans garde, l'app est
+    // déjà partie et ce `didStop` n'arrive jamais.
+    if (guard) life.push({ mono: 6.1, msg: 'pip/didStop' });
+
+    const events = [...healthyRun(12), ...life].sort((a, b) => a.mono - b.mono);
+    return survives ? events : events.filter((event) => event.mono <= 6.03);
+  }
+
+  it('compte une survie quand la vue est rentrée avant le démontage', () => {
+    const report = analyse(buildTrace(unmountUnderWindow()));
+
+    expect(report.unmounts).toEqual([
+      expect.objectContaining({ underWindow: true, restoredAt: 3, survived: true }),
+    ]);
+    expect(formatReport(report)).toMatch(/1 démontage\(s\) de l’hôte sous fenêtre ouverte → 1 survie/);
+  });
+
+  // Le contre-test, bras Release : l'assertion est compilée hors du binaire, le démontage s'écrit,
+  // et il porte sa faute avec lui — la vue était encore projetée. Le dépouillement le lit dans
+  // l'ordre des lignes, sans rien attendre de la garde : le verdict tient sur une lib dont elle a
+  // été ôtée.
+  it('signale la vue encore dans la fenêtre au démontage, et les deux modes d’échec', () => {
+    const report = analyse(buildTrace(unmountUnderWindow({ guard: false })));
+
+    expect(report.unmounts[0]).toMatchObject({ underWindow: true, stillProjected: true });
+    expect(formatReport(report)).toMatch(/Debug.*plante l’app ici, en Release.*silence/);
+  });
+
+  // Le contre-test, bras Debug — celui que la suite device tourne. L'assertion emporte le processus
+  // avant `removeFromSuperview`, donc **aucune ligne de démontage n'est écrite** : la seule
+  // signature qui reste est la trace coupée net, vue encore projetée.
+  it('nomme la trace coupée vue encore projetée sans prétendre trancher', () => {
+    const events = [
+      ...healthyRun(12).filter((event) => !/^run\/end/.test(event.msg) && event.mono <= 6),
+      { mono: 2, msg: 'pip/didStart' },
+      { mono: 2.1, msg: 'pip/projection/idx=3/enfants=2' },
+    ].sort((a, b) => a.mono - b.mono);
+
+    const report = analyse(buildTrace(events));
+    expect(report.unmounts).toEqual([]);
+    expect(formatReport(report)).toMatch(
+      /signature du démontage sans garde en Debug.*trancher sur le crash, pas ici/s
+    );
+  });
+
+  it('signale une remise en place qui n’a pas eu lieu, parent React disparu', () => {
+    const report = analyse(
+      buildTrace(unmountUnderWindow({ restitution: 'pip/restitution/PARENT-ABSENT' }))
+    );
+
+    expect(report.unmounts[0]).toMatchObject({ underWindow: true, restoredAt: null });
+    expect(formatReport(report)).toMatch(/démontage sans remise en place préalable/);
+  });
+
+  it('lit une trace qui s’arrête sur le démontage comme la signature du crash', () => {
+    const report = analyse(buildTrace(unmountUnderWindow({ survives: false })));
+
+    expect(report.unmounts[0].survived).toBe(false);
+    expect(formatReport(report)).toMatch(/la trace s’arrête sur ce démontage/);
+  });
+
+  it('ne conclut rien quand l’hôte n’a jamais été démonté sous fenêtre ouverte', () => {
+    const report = analyse(buildTrace(healthyRun(5)));
+
+    expect(report.unmounts).toEqual([]);
+    expect(formatReport(report)).toMatch(/la garde de démontage n’a pas été exercée/);
+  });
+
+  // Démonter l'hôte ferme la fenêtre sans que personne ait demandé à revenir. Lu comme une
+  // fermeture spontanée, ce serait un ✗ attendu à chaque course de la garantie 4 — et un verdict
+  // qui crie au loup par construction ne se lit plus.
+  it('ne prend pas une fenêtre fermée par le démontage pour une fermeture spontanée', () => {
+    const report = analyse(buildTrace(unmountUnderWindow()));
+
+    expect(report.window[0].unmounted).toBe(true);
+    expect(formatReport(report)).toMatch(/fermée par le démontage de l’hôte/);
+  });
+
+  it('ne prend pas un démontage hors projection pour un exercice de la garantie', () => {
+    const events = [
+      ...healthyRun(8),
+      { mono: 3, msg: 'pip/demontage/garde' },
+      { mono: 3.01, msg: 'view/willMove/de=RCTViewComponentView/vers=nil' },
+    ].sort((a, b) => a.mono - b.mono);
+
+    const report = analyse(buildTrace(events));
+    expect(report.unmounts[0].underWindow).toBe(false);
+    expect(formatReport(report)).toMatch(/n’a pas été exercée/);
+  });
+});
+
 describe('dérive montre / monotone', () => {
   it('lit un device endormi dans l’écart entre les deux horloges', () => {
     const events = healthyRun(5);
@@ -284,6 +392,35 @@ describe('stabilité de l’ancre', () => {
 
   it('ne signale rien quand l’ancre ne bouge pas', () => {
     expect(analyse(buildTrace(healthyRun())).anchor.changes).toEqual([]);
+  });
+
+  // L'ancre disparaît des relevés dès que l'hôte est démonté — la course de la garantie 4 ne fait
+  // que ça. Une disparition n'est pas un déplacement, et la lire comme tel noierait la règle 2 sous
+  // dix lignes fausses par cycle.
+  it('ne prend pas la disparition de l’ancre pour un déplacement', () => {
+    const events = healthyRun(6).map((event) =>
+      /^s\/n=(4|5)\//.test(event.msg)
+        ? { ...event, msg: event.msg.replace(ANCHOR, '/awin=-1') }
+        : event
+    );
+
+    expect(analyse(buildTrace(events)).anchor.changes).toEqual([]);
+  });
+
+  // Une ancre qui existe encore mais a quitté sa fenêtre reste une violation de la règle 2 : c'est
+  // exactement le cas que deux courses du prototype ont mesuré sans le voir.
+  it('signale une ancre qui existe encore mais a quitté sa fenêtre', () => {
+    const events = healthyRun(6).map((event) =>
+      /^s\/n=(4|5|6)\//.test(event.msg)
+        ? { ...event, msg: event.msg.replace(ANCHOR, '/awin=0') }
+        : event
+    );
+
+    expect(analyse(buildTrace(events)).anchor.changes[0]).toMatchObject({
+      field: 'awin',
+      from: 1,
+      to: 0,
+    });
   });
 });
 

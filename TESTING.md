@@ -19,9 +19,10 @@ npm run ios          # expo run:ios --device
 
 - **Device physique obligatoire.** `isPictureInPictureSupported()` est faux en simulateur et le PiP
   n'y fonctionne pas du tout. Une course lancée en simulateur ne mesure rien.
-- **La suite tourne en Debug**, parce que **l'assertion Fabric est l'oracle** : en Debug une
-  violation de reparentage plante avec un message qui nomme les deux vues, en Release elle vide la
-  fenêtre en silence. Un build Release qui « passe » ne prouve donc rien.
+- **Trois courses couvrent les cinq garanties** : 1 et 2, puis 3 et 5, puis 4. Leurs protocoles sont
+  plus bas, un par section.
+- **La suite tourne en Debug**, parce que **l'assertion Fabric est l'oracle** : elle n'est vivante
+  que là. Les deux modes d'échec sont mis côte à côte plus bas, dans la course de la garantie 4.
 - **Canal de mesure : la trace fichier sur le device**, pas les logs Metro ni un flux réseau.
 
 ## Seam B — `tsc --strict` sur la surface publique
@@ -49,9 +50,10 @@ Couvre ce qui est réellement du JS et rien d'autre : la dérivation d'`unavaila
 sous lequel le module natif est demandé, et le fait que le config plugin rende la config de l'app
 hôte inchangée.
 
-> **Ce seam ne couvre aucune des cinq garanties de mécanisme.** Il ne prouve rien de la garde de
-> démontage en particulier : sa correction est un problème d'ordonnancement contre
-> `commitMutationEffects`, avec une marge relevée de 5 à 7 ms, qu'aucun mock ne reproduit.
+> **Ce seam ne couvre aucune des cinq garanties de mécanisme.** De la garde de démontage il ne
+> verrouille que le *choix* du hook — `useLayoutEffect`, sans dépendances — et non sa correction :
+> celle-ci est un problème d'ordonnancement contre `commitMutationEffects`, avec une marge relevée
+> de 5 à 7 ms, qu'aucun mock ne reproduit.
 > **Un vert ici pendant un rouge sur le seam A signifie que le seam A a raison.**
 
 ## Le harnais de trace device
@@ -120,6 +122,63 @@ Course : préparer, démarrer, **passer en arrière-plan** — la fenêtre s'ouv
 > **Ne jamais conclure sur la fermeture depuis `xcrun devicectl`.** Piloter le premier plan depuis
 > le Mac ne reproduit pas le tap sur la fenêtre — c'est ce chemin qui a fait attribuer le délégué
 > de retour au passage au premier plan, conclusion fausse retirée depuis.
+
+### La course de la garantie 4 — la garde de démontage
+
+Un développeur démonte son hôte — logout, changement de route, remontage à chaud — **pendant que la
+fenêtre est projetée**. Le geste n'est pas à la portée de l'opérateur : au moment où il faudrait
+appuyer, l'app est en arrière-plan. Il s'arme donc avant de sortir, et l'ouverture de la fenêtre le
+déclenche.
+
+Course : préparer, démarrer, taper `5 · démonter l'hôte à l'ouverture`, **passer en arrière-plan** —
+la fenêtre s'ouvre, l'hôte se démonte trois secondes plus tard et revient trois secondes après.
+Revenir, ressortir, autant de fois qu'on veut de démontages. Terminer.
+
+- `N démontage(s) de l'hôte sous fenêtre ouverte → N survie(s)` — garantie 4. **Les deux nombres
+  doivent être égaux.** Zéro démontage relevé dit que la garantie n'a pas été exercée, quoi que dise
+  le reste : c'est la ligne à lire avant toutes les autres.
+- `fenêtre tenue N s sans ancre, fermée par le démontage de l'hôte` — la fenêtre se ferme sans que
+  personne ait demandé à revenir, et c'est ici normal. Le dépouillement le distingue d'une fermeture
+  spontanée, tout comme il ne prend pas la disparition de l'ancre pour un déplacement : cette course
+  fait disparaître l'ancre à chaque cycle, c'est son objet même.
+- À l'écran, l'app doit être **intacte** : ni crash, ni gel, et le slot rempli au retour de l'hôte.
+
+**Le contre-test, et pourquoi il n'est pas facultatif.** Une course verte ne prouve la garde que si
+son absence est rouge. L'ôter est une ligne, dans
+[`PictureInPicture.tsx`](packages/expo-picture-in-picture/src/PictureInPicture.tsx) :
+
+```diff
+-  useUnmountGuard();
+```
+
+Rebuild, refaire la course : l'app plante au premier démontage sous fenêtre ouverte, sur l'assertion
+de `RCTViewComponentView.mm:184`, qui nomme les deux vues.
+
+```
+NSInternalInconsistencyException
+'Attempt to unmount a view which is mounted inside a different view.
+ (parent: <RCTViewComponentView: tag = 316>, child: <ExpoPictureInPictureView: tag = 274>,
+  index: 36, existing parent: 0)'
+```
+
+Référence du prototype : **7 démontages avec garde → 7 survies ; 2 sans garde → 2 crashes.**
+
+> **L'oracle de ce bras-là est le crash, pas le fichier de trace.** L'assertion précède
+> `removeFromSuperview` (`RCTViewComponentView.mm:184`, puis `:202`) : elle emporte le processus
+> **avant qu'aucune ligne de démontage ne soit écrite**. Il ne reste donc du contre-test qu'une
+> trace coupée net, vue encore projetée — que le dépouillement nomme, sans prétendre la distinguer
+> d'un fichier tiré à chaud fenêtre ouverte. C'est le crash qui tranche.
+
+**Les deux modes d'échec, côte à côte**, parce qu'ils ne se ressemblent pas — et c'est ce qui rend
+la garantie 4 impossible à traiter comme un confort de propreté :
+
+| build | ce que fait une violation | ce qu'il en reste dans la trace |
+|---|---|---|
+| **Debug** | l'assertion est vivante et plante l'app en nommant les deux vues | rien qu'une trace coupée, vue encore projetée |
+| **Release** | l'assertion est compilée hors du binaire, la violation passe | le démontage s'écrit et porte sa faute : la vue était encore projetée |
+
+Un build Release qui « passe » ne prouve donc rien : c'est là que la fenêtre se vide en silence,
+plus tard, chez l'utilisateur. **Sans cette garde, le bug est invisible en production.**
 
 ### Trois instruments indépendants, et pourquoi
 

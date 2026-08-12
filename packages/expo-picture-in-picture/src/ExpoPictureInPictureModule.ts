@@ -3,6 +3,7 @@ import { requireNativeModule } from 'expo-modules-core';
 export type NativePictureInPictureModule = {
   isPictureInPictureSupported(): boolean;
   finishRestore(): Promise<void>;
+  prepareUnmount(): Promise<void>;
 
   traceEnable(): Promise<string>;
   traceDisable(): Promise<void>;
