@@ -38,7 +38,6 @@ async function render(props: Record<string, unknown>): Promise<ReactElement> {
   });
 }
 
-/** Fait courir les effets de layout enregistrés et rend leurs cleanups — le démontage de l'hôte. */
 function runLayoutEffects(): (() => void)[] {
   return mockLayoutEffects.map(({ effect }) => effect()).filter((cleanup) => cleanup !== undefined);
 }

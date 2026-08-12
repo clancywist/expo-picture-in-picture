@@ -41,7 +41,6 @@ const RESTORE_REQUESTED = /^pip\/restauration\/demandee$/;
 const RESTITUTION = /^pip\/restitution\/idx=(\d+)$/;
 const ORPHANED = /^pip\/restitution\/PARENT-ABSENT$/;
 const DID_STOP = /^pip\/didStop$/;
-const GUARD = /^pip\/demontage\/garde$/;
 const HOST_UNMOUNTED = /^view\/willMove\/de=.+\/vers=nil$/;
 
 function parseTrace(text) {
@@ -202,7 +201,7 @@ function projection(events) {
 function windowEpisodes(events, bounds) {
   const episodes = [];
 
-  for (const event of events) {
+  events.forEach((event, index) => {
     if (PROJECTED.test(event.msg)) {
       episodes.push({
         from: event.mono,
@@ -210,74 +209,39 @@ function windowEpisodes(events, bounds) {
         restoreRequested: false,
         restoredAt: null,
         orphaned: false,
-        unmounted: false,
+        unmounts: [],
       });
-      continue;
+      return;
     }
 
     const episode = episodes[episodes.length - 1];
-    if (!episode) continue;
-    // L'hôte démonté ferme la fenêtre sans que personne n'ait demandé à revenir. C'est la garantie 4
-    // qui s'exerce, pas une fermeture spontanée — les deux se lisent autrement.
-    if (episode.to === null && (GUARD.test(event.msg) || HOST_UNMOUNTED.test(event.msg))) {
-      episode.unmounted = true;
-    }
+    if (!episode) return;
     if (RESTORE_REQUESTED.test(event.msg)) episode.restoreRequested = true;
     if (ORPHANED.test(event.msg)) episode.orphaned = true;
     if (DID_STOP.test(event.msg)) episode.to = event.mono;
     const restored = RESTITUTION.exec(event.msg);
     if (restored) episode.restoredAt = Number(restored[1]);
-  }
+
+    // **Le démontage de l'hôte fenêtre ouverte — la garantie 4.** Il n'a pas d'état à lui : ce qui
+    // le juge est celui de l'épisode à cet instant précis, la vue était-elle déjà rentrée ? D'où sa
+    // place ici plutôt que dans une seconde traversée, qui aurait dû reconstruire le même état pour
+    // répondre à la même question.
+    if (episode.to === null && HOST_UNMOUNTED.test(event.msg)) {
+      episode.unmounts.push({
+        wall: event.wall,
+        restoredAt: episode.restoredAt,
+        // Une trace qui s'arrête sur le démontage est la signature du crash : il emporte le
+        // processus, et donc les lignes qui auraient suivi.
+        survived: index < events.length - 1,
+      });
+    }
+  });
 
   return episodes.map((episode) => ({
     ...episode,
     seconds: (episode.to ?? bounds.end.mono) - episode.from,
     open: episode.to === null,
   }));
-}
-
-// La garde de démontage — garantie 4. Elle ne se lit pas dans un état mais dans un **ordre** : la
-// remise en place doit tomber entre l'entrée de la garde et le démontage Fabric. Ce qui est jugé
-// ici est donc la suite des lignes et non la présence de la garde — c'est ce qui permet de rendre
-// un verdict sur le contre-test, où la garde a justement été ôtée de la lib.
-function hostUnmounts(events) {
-  const unmounts = [];
-  let projected = false;
-  let guard = null;
-
-  events.forEach((event, index) => {
-    if (PROJECTED.test(event.msg)) {
-      projected = true;
-      return;
-    }
-    if (GUARD.test(event.msg)) {
-      guard = { projected, restoredAt: null };
-      return;
-    }
-
-    const restored = RESTITUTION.exec(event.msg);
-    if (restored || ORPHANED.test(event.msg)) {
-      projected = false;
-      if (guard && restored) guard.restoredAt = Number(restored[1]);
-      return;
-    }
-
-    if (!HOST_UNMOUNTED.test(event.msg)) return;
-    unmounts.push({
-      wall: event.wall,
-      mono: event.mono,
-      underWindow: projected || (guard?.projected ?? false),
-      stillProjected: projected,
-      restoredAt: guard?.restoredAt ?? null,
-      // Une trace qui s'arrête sur le démontage est la signature du crash sans garde : le crash
-      // emporte le processus, et donc les lignes qui auraient suivi.
-      survived: index < events.length - 1,
-    });
-    projected = false;
-    guard = null;
-  });
-
-  return unmounts;
 }
 
 function runSegments(events) {
@@ -435,7 +399,6 @@ function analyse(text) {
     instruments,
     projection: projection(events),
     window: windowEpisodes(events, bounds),
-    unmounts: hostUnmounts(events),
     silences: silenceWindows(instruments, samples),
     anchor: {
       observed: samples.filter((s) => s.data.awin !== undefined).length,
@@ -520,7 +483,9 @@ function verdictSousArbre(report) {
 }
 
 function fermeture(episode, sansAncre) {
-  if (episode.unmounted) return `  ✓ fenêtre tenue ${sansAncre}, fermée par le démontage de l’hôte`;
+  if (episode.unmounts.length) {
+    return `  ✓ fenêtre tenue ${sansAncre}, fermée par le démontage de l’hôte`;
+  }
   if (episode.restoreRequested) return `  ✓ fenêtre tenue ${sansAncre}, fermée sur demande de retour`;
   return `  ✗ fenêtre tenue ${sansAncre}, puis fermée seule — personne n’a demandé à revenir`;
 }
@@ -543,54 +508,46 @@ function verdictFenetre(report) {
   });
 }
 
+function faute(unmount) {
+  if (unmount.restoredAt === null) {
+    return (
+      `      ✗ ${unmount.wall} la vue n’était pas revenue à sa place au démontage — en Debug ` +
+      'l’assertion Fabric plante l’app ici, en Release la fenêtre se vide en silence'
+    );
+  }
+  if (!unmount.survived) {
+    return (
+      `      ✗ ${unmount.wall} vue remise en place, puis la trace s’arrête sur ce démontage — ` +
+      'app tuée, app bloquée ou fichier tiré là : ces trois cas ne se distinguent pas ici'
+    );
+  }
+  return null;
+}
+
 // Les deux modes d'échec ne laissent pas la même trace, et c'est pour cela qu'ils se lisent
 // séparément :
 //
 // - **Release** — l'assertion est compilée hors du binaire, `removeFromSuperview` s'exécute, et le
-//   démontage s'écrit. Il porte alors sa faute avec lui : la vue était encore projetée.
+//   démontage s'écrit. Il porte alors sa faute avec lui : la vue n'était pas rentrée.
 // - **Debug** — l'assertion précède `removeFromSuperview` (`RCTViewComponentView.mm:184` puis
 //   `:202`) et emporte le processus **avant qu'aucune ligne de démontage ne soit écrite**. Sa
 //   signature n'est donc pas un démontage mal ordonné : c'est une trace qui s'arrête net, vue
 //   encore projetée. Un fichier tiré en cours de course fenêtre ouverte lui ressemble exactement,
 //   et rien ici ne les départage — l'oracle de ce bras-là est le crash lui-même, pas ce fichier.
 function verdictGarde(report) {
-  const lines = [];
-  const unmounts = report.unmounts.filter((unmount) => unmount.underWindow);
+  const unmounts = report.window.flatMap((episode) => episode.unmounts);
+  const fautes = unmounts.map(faute).filter(Boolean);
 
-  if (!unmounts.length) {
-    lines.push(
-      '  ! l’hôte n’a jamais été démonté sous fenêtre ouverte — la garde de démontage n’a pas été ' +
-        'exercée'
-    );
-  } else {
-    const survived = unmounts.filter(
-      (unmount) => !unmount.stillProjected && unmount.restoredAt !== null && unmount.survived
-    );
-    lines.push(
-      `  ${ok(survived.length === unmounts.length)} ${unmounts.length} démontage(s) de l’hôte sous ` +
-        `fenêtre ouverte → ${survived.length} survie(s)`
-    );
-  }
-
-  // Le détail n'est rendu que pour ce qui a échoué : une course saine tient en une ligne.
-  for (const unmount of unmounts) {
-    if (unmount.stillProjected) {
-      lines.push(
-        `      ✗ ${unmount.wall} la vue était encore dans la fenêtre au démontage — en Debug ` +
-          'l’assertion Fabric plante l’app ici, en Release la fenêtre se vide en silence'
-      );
-    } else if (unmount.restoredAt === null) {
-      lines.push(
-        `      ✗ ${unmount.wall} démontage sans remise en place préalable — la vue n’est pas ` +
-          'rentrée avant que Fabric ne la détruise'
-      );
-    } else if (!unmount.survived) {
-      lines.push(
-        `      ✗ ${unmount.wall} vue remise en place, puis la trace s’arrête sur ce démontage — ` +
-          'app tuée, app bloquée ou fichier tiré là : ces trois cas ne se distinguent pas ici'
-      );
-    }
-  }
+  const lines = unmounts.length
+    ? [
+        `  ${ok(!fautes.length)} ${unmounts.length} démontage(s) de l’hôte sous fenêtre ouverte → ` +
+          `${unmounts.length - fautes.length} survie(s)`,
+        ...fautes,
+      ]
+    : [
+        '  ! l’hôte n’a jamais été démonté sous fenêtre ouverte — la garde de démontage n’a pas ' +
+          'été exercée',
+      ];
 
   if (!report.closed.ok && report.window.some((episode) => episode.open)) {
     lines.push(

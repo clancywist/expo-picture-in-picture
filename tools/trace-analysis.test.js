@@ -281,20 +281,20 @@ describe('garde de démontage', () => {
   it('compte une survie quand la vue est rentrée avant le démontage', () => {
     const report = analyse(buildTrace(unmountUnderWindow()));
 
-    expect(report.unmounts).toEqual([
-      expect.objectContaining({ underWindow: true, restoredAt: 3, survived: true }),
+    expect(report.window[0].unmounts).toEqual([
+      expect.objectContaining({ restoredAt: 3, survived: true }),
     ]);
     expect(formatReport(report)).toMatch(/1 démontage\(s\) de l’hôte sous fenêtre ouverte → 1 survie/);
   });
 
   // Le contre-test, bras Release : l'assertion est compilée hors du binaire, le démontage s'écrit,
-  // et il porte sa faute avec lui — la vue était encore projetée. Le dépouillement le lit dans
+  // et il porte sa faute avec lui — la vue n'était pas rentrée. Le dépouillement le lit dans
   // l'ordre des lignes, sans rien attendre de la garde : le verdict tient sur une lib dont elle a
   // été ôtée.
-  it('signale la vue encore dans la fenêtre au démontage, et les deux modes d’échec', () => {
+  it('signale la vue non rentrée au démontage, et les deux modes d’échec', () => {
     const report = analyse(buildTrace(unmountUnderWindow({ guard: false })));
 
-    expect(report.unmounts[0]).toMatchObject({ underWindow: true, stillProjected: true });
+    expect(report.window[0].unmounts[0].restoredAt).toBeNull();
     expect(formatReport(report)).toMatch(/Debug.*plante l’app ici, en Release.*silence/);
   });
 
@@ -309,32 +309,34 @@ describe('garde de démontage', () => {
     ].sort((a, b) => a.mono - b.mono);
 
     const report = analyse(buildTrace(events));
-    expect(report.unmounts).toEqual([]);
+    expect(report.window[0].unmounts).toEqual([]);
     expect(formatReport(report)).toMatch(
       /signature du démontage sans garde en Debug.*trancher sur le crash, pas ici/s
     );
   });
 
+  // Le parent React disparu pendant la projection laisse la vue dans la fenêtre tout autant qu'une
+  // garde absente : c'est la même faute, et elle se lit dans la même ligne.
   it('signale une remise en place qui n’a pas eu lieu, parent React disparu', () => {
     const report = analyse(
       buildTrace(unmountUnderWindow({ restitution: 'pip/restitution/PARENT-ABSENT' }))
     );
 
-    expect(report.unmounts[0]).toMatchObject({ underWindow: true, restoredAt: null });
-    expect(formatReport(report)).toMatch(/démontage sans remise en place préalable/);
+    expect(report.window[0].unmounts[0].restoredAt).toBeNull();
+    expect(formatReport(report)).toMatch(/la vue n’était pas revenue à sa place au démontage/);
   });
 
   it('lit une trace qui s’arrête sur le démontage comme la signature du crash', () => {
     const report = analyse(buildTrace(unmountUnderWindow({ survives: false })));
 
-    expect(report.unmounts[0].survived).toBe(false);
+    expect(report.window[0].unmounts[0].survived).toBe(false);
     expect(formatReport(report)).toMatch(/la trace s’arrête sur ce démontage/);
   });
 
   it('ne conclut rien quand l’hôte n’a jamais été démonté sous fenêtre ouverte', () => {
     const report = analyse(buildTrace(healthyRun(5)));
 
-    expect(report.unmounts).toEqual([]);
+    expect(report.window).toEqual([]);
     expect(formatReport(report)).toMatch(/la garde de démontage n’a pas été exercée/);
   });
 
@@ -344,7 +346,7 @@ describe('garde de démontage', () => {
   it('ne prend pas une fenêtre fermée par le démontage pour une fermeture spontanée', () => {
     const report = analyse(buildTrace(unmountUnderWindow()));
 
-    expect(report.window[0].unmounted).toBe(true);
+    expect(report.window[0].unmounts).toHaveLength(1);
     expect(formatReport(report)).toMatch(/fermée par le démontage de l’hôte/);
   });
 
@@ -355,9 +357,7 @@ describe('garde de démontage', () => {
       { mono: 3.01, msg: 'view/willMove/de=RCTViewComponentView/vers=nil' },
     ].sort((a, b) => a.mono - b.mono);
 
-    const report = analyse(buildTrace(events));
-    expect(report.unmounts[0].underWindow).toBe(false);
-    expect(formatReport(report)).toMatch(/n’a pas été exercée/);
+    expect(formatReport(analyse(buildTrace(events)))).toMatch(/n’a pas été exercée/);
   });
 });
 

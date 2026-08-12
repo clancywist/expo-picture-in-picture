@@ -154,8 +154,9 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   /// La garde de démontage — garantie 4. React s'apprête à détruire l'hôte : la vue projetée rentre
   /// d'abord, et le démontage se poursuit ensuite sur une vue rangée à sa place.
   ///
-  /// L'entrée est tracée même quand rien n'est projeté : c'est ce qui permet au dépouillement de
-  /// distinguer un démontage ordinaire d'un démontage qui a réellement exercé la garantie.
+  /// L'entrée est tracée pour l'œil qui lit la trace brute, entre les deux `willMove` qui montrent
+  /// la vue rentrer puis mourir. Le dépouillement, lui, ne la lit pas : il juge l'ordre de ces
+  /// mouvements-là, et c'est ce qui lui permet de rendre un verdict sur une lib sans garde.
   func prepareUnmount() {
     PipTrace.shared.log("pip/demontage/garde")
     restoreProjectedView()
