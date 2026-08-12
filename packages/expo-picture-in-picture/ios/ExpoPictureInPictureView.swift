@@ -15,6 +15,8 @@ public class ExpoPictureInPictureView: ExpoView {
   static weak var current: ExpoPictureInPictureView?
 
   let onStart = EventDispatcher()
+  let onStop = EventDispatcher()
+  let onRestoreRequested = EventDispatcher()
 
   var autoEnter = false {
     didSet { armIfPossible() }

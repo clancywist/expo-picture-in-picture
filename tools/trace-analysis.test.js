@@ -194,6 +194,65 @@ describe('vivacité du sous-arbre projeté', () => {
   });
 });
 
+describe('cycle de la fenêtre', () => {
+  function projected({ requested = true, stopped = true, restitution = 'pip/restitution/idx=3' } = {}) {
+    const life = [{ mono: 2, msg: 'pip/didStart' }, { mono: 2.1, msg: 'pip/projection/idx=3/enfants=2' }];
+    if (requested) {
+      life.push({ mono: 9, msg: 'pip/restauration/demandee' });
+      life.push({ mono: 9.2, msg: 'pip/restauration/repondue' });
+    }
+    if (stopped) life.push({ mono: 9.3, msg: 'pip/didStop' });
+    if (stopped && restitution) life.push({ mono: 9.4, msg: restitution });
+    return [...healthyRun(12), ...life].sort((a, b) => a.mono - b.mono);
+  }
+
+  it('relève la restitution à l’index d’origine et la durée passée sans ancre', () => {
+    const [episode] = analyse(buildTrace(projected())).window;
+
+    expect(episode.restoredAt).toBe(3);
+    expect(episode.restoreRequested).toBe(true);
+    expect(episode.open).toBe(false);
+    expect(episode.seconds).toBeCloseTo(7.2, 1);
+  });
+
+  // Le mode d'échec du prototype : la fenêtre s'est fermée, la vue est restée dans le contrôleur
+  // fermé pendant 2 min 24 s, et l'arbre React est resté troué tout ce temps sans que rien crie.
+  it('signale une vue restée orpheline dans un contrôleur fermé', () => {
+    const report = analyse(buildTrace(projected({ restitution: null })));
+
+    expect(report.window[0].restoredAt).toBeNull();
+    expect(formatReport(report)).toMatch(/orpheline/);
+  });
+
+  it('signale un parent React disparu au lieu de le confondre avec une restitution', () => {
+    const report = analyse(buildTrace(projected({ restitution: 'pip/restitution/PARENT-ABSENT' })));
+
+    expect(report.window[0].orphaned).toBe(true);
+    expect(formatReport(report)).toMatch(/parent React avait disparu/);
+  });
+
+  it('signale une fenêtre fermée sans que l’utilisateur ait demandé à revenir', () => {
+    const report = analyse(buildTrace(projected({ requested: false })));
+
+    expect(report.window[0].restoreRequested).toBe(false);
+    expect(formatReport(report)).toMatch(/fermée seule/);
+  });
+
+  it('compte une fenêtre encore ouverte à la fin de la trace comme tenue jusque-là', () => {
+    const [episode] = analyse(buildTrace(projected({ requested: false, stopped: false }))).window;
+
+    expect(episode.open).toBe(true);
+    expect(episode.seconds).toBeCloseTo(10.4, 1);
+  });
+
+  it('ne conclut rien quand la course n’a jamais projeté', () => {
+    const report = analyse(buildTrace(healthyRun(5)));
+
+    expect(report.window).toEqual([]);
+    expect(formatReport(report)).toMatch(/aucune projection/);
+  });
+});
+
 describe('dérive montre / monotone', () => {
   it('lit un device endormi dans l’écart entre les deux horloges', () => {
     const events = healthyRun(5);

@@ -1,12 +1,35 @@
 import { requireNativeViewManager } from 'expo-modules-core';
 import type { ComponentType } from 'react';
 
+import ExpoPictureInPictureModule from './ExpoPictureInPictureModule';
 import type { PictureInPictureProps } from './PictureInPicture.types';
+
+type NativeEventHandler = (event: { nativeEvent: Record<string, never> }) => void;
 
 type NativeViewProps = Pick<PictureInPictureProps, 'children' | 'style'> & {
   autoEnter: boolean;
-  onStart: (event: { nativeEvent: Record<string, never> }) => void;
+  onStart: NativeEventHandler;
+  onStop: NativeEventHandler;
+  onRestoreRequested: NativeEventHandler;
 };
+
+/**
+ * **Répondre au système n'est jamais à la charge de l'app.** La lib prévient l'app, attend sa
+ * réponse — asynchrone admise — puis répond toujours « restauré » à iOS, y compris quand l'app
+ * n'écoute pas ou que son callback échoue. Tant qu'iOS n'a pas sa réponse il ne ferme pas la
+ * fenêtre, et la vue projetée reste hors de l'arbre React.
+ *
+ * L'échec du callback de l'app n'est pas avalé pour autant : il ressort une fois le système servi.
+ */
+async function respondToRestoreRequest(
+  request: PictureInPictureProps['onRestoreRequested']
+): Promise<void> {
+  try {
+    await request?.();
+  } finally {
+    await ExpoPictureInPictureModule.finishRestore();
+  }
+}
 
 const NativeView: ComponentType<NativeViewProps> =
   requireNativeViewManager<NativeViewProps>('ExpoPictureInPicture');
@@ -19,14 +42,32 @@ const NativeView: ComponentType<NativeViewProps> =
  * armement qui ne « fait rien » à l'écran est le comportement attendu, pas une panne.
  *
  * L'hôte doit rester monté et occuper un rectangle non nul dans les bounds de sa fenêtre. La
- * condition est géométrique : il peut être d'opacité nulle ou recouvert par un écran opaque.
+ * condition est géométrique : il peut être d'opacité nulle ou recouvert par un écran opaque. Une
+ * fenêtre déjà ouverte, elle, survit à la disparition de son ancre : naviguer ailleurs pendant la
+ * projection ne la ferme pas.
+ *
+ * **`onRestoreRequested` n'est pas un bouton de la fenêtre — la fenêtre entière est ce bouton.**
+ * Il se lit *l'utilisateur a tapé la fenêtre pour revenir dans l'app ; range ton UI*. La vue, elle,
+ * revient à sa place quel que soit le chemin de fermeture, sans que l'app ait à s'en occuper.
  *
  * **Réserve héritée, non résolue** : les enfants gardent les dimensions calculées pour la
  * géométrie d'origine, pas pour celle de la fenêtre. Un hôte de taille fixe est le seul cas testé.
  */
-function PictureInPictureHost({ children, style, autoEnter, onStart }: PictureInPictureProps) {
+function PictureInPictureHost({
+  children,
+  style,
+  autoEnter,
+  onStart,
+  onStop,
+  onRestoreRequested,
+}: PictureInPictureProps) {
   return (
-    <NativeView autoEnter={autoEnter ?? false} onStart={() => onStart?.()} style={style}>
+    <NativeView
+      autoEnter={autoEnter ?? false}
+      onStart={() => onStart?.()}
+      onStop={() => onStop?.()}
+      onRestoreRequested={() => respondToRestoreRequest(onRestoreRequested)}
+      style={style}>
       {children}
     </NativeView>
   );

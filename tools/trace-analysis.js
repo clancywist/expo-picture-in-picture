@@ -31,6 +31,12 @@ const ANCHOR_FIELDS = ['awin', 'avis', 'ahid', 'aw', 'ah'];
 // bien voulu instrumenter et son absence ne prouve rien.
 const CONTENT = /^content\/(\d+)\/enfants=(\d+)$/;
 
+const PROJECTED = /^pip\/projection\/idx=\d+\//;
+const RESTORE_REQUESTED = /^pip\/restauration\/demandee$/;
+const RESTITUTION = /^pip\/restitution\/idx=(\d+)$/;
+const ORPHANED = /^pip\/restitution\/PARENT-ABSENT$/;
+const DID_STOP = /^pip\/didStop$/;
+
 function parseTrace(text) {
   const events = [];
   let malformed = 0;
@@ -178,6 +184,43 @@ function projection(events) {
     skipped: skippedNumbers(series),
     childCounts: [...childCounts].sort((a, b) => a - b),
   };
+}
+
+// La vie de la fenêtre, épisode par épisode, depuis l'instant où la vue quitte l'arbre de l'app.
+//
+// **Cet instant est aussi celui où l'ancre disparaît** — l'hôte projeté *est* la vue source de
+// l'auto-inline. Un épisode est donc, tel quel, la mesure de la garantie 5 : la fenêtre a tenu tout
+// ce temps sans ancre. Et sa fin dit la garantie 3 : la vue est revenue, ou elle est restée
+// orpheline dans un contrôleur fermé.
+function windowEpisodes(events, bounds) {
+  const episodes = [];
+
+  for (const event of events) {
+    if (PROJECTED.test(event.msg)) {
+      episodes.push({
+        from: event.mono,
+        to: null,
+        restoreRequested: false,
+        restoredAt: null,
+        orphaned: false,
+      });
+      continue;
+    }
+
+    const episode = episodes[episodes.length - 1];
+    if (!episode) continue;
+    if (RESTORE_REQUESTED.test(event.msg)) episode.restoreRequested = true;
+    if (ORPHANED.test(event.msg)) episode.orphaned = true;
+    if (DID_STOP.test(event.msg)) episode.to = event.mono;
+    const restored = RESTITUTION.exec(event.msg);
+    if (restored) episode.restoredAt = Number(restored[1]);
+  }
+
+  return episodes.map((episode) => ({
+    ...episode,
+    seconds: (episode.to ?? bounds.end.mono) - episode.from,
+    open: episode.to === null,
+  }));
 }
 
 function runSegments(events) {
@@ -330,6 +373,7 @@ function analyse(text) {
     runs,
     instruments,
     projection: projection(events),
+    window: windowEpisodes(events, bounds),
     silences: silenceWindows(instruments, samples),
     anchor: {
       observed: samples.filter((s) => s.data.awin !== undefined).length,
@@ -411,6 +455,28 @@ function formatReport(report) {
         ? `  ✓ enfants montés et démontés pendant la course : ${projected.childCounts.join(', ')}`
         : `  ! enfants toujours ${projected.childCounts[0]} — la structure du sous-arbre n’a pas ` +
           'bougé, le remontage d’enfants n’a pas été exercé'
+    );
+  }
+
+  if (!report.window.length) {
+    out.push('  ! aucune projection dans cette trace — rien ici ne dit ce qu’est devenue la vue');
+  }
+  for (const episode of report.window) {
+    const sansAncre = `${num(episode.seconds, 0)} s sans ancre dans l’arbre de l’app`;
+    if (episode.open) {
+      out.push(`  ✓ fenêtre encore ouverte à la fin de la trace : ${sansAncre}`);
+      continue;
+    }
+    out.push(
+      episode.restoreRequested
+        ? `  ✓ fenêtre tenue ${sansAncre}, fermée sur demande de retour`
+        : `  ✗ fenêtre tenue ${sansAncre}, puis fermée seule — personne n’a demandé à revenir`
+    );
+    out.push(
+      episode.restoredAt !== null
+        ? `  ✓ la vue est revenue à sa place, index ${episode.restoredAt}`
+        : '  ✗ la vue n’est pas revenue — orpheline dans un contrôleur fermé, arbre React troué' +
+          (episode.orphaned ? ' : son parent React avait disparu' : '')
     );
   }
 

@@ -5,6 +5,8 @@ import { Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 
 const RUN = 'demo';
 
+const oui = (value: boolean) => (value ? 'oui' : 'non');
+
 // Le contenu monte et démonte des enfants à chaque seconde parce que c'est le seul moyen de le
 // faire fenêtre ouverte, app en arrière-plan, là où aucun appui de l'opérateur ne peut aller.
 function Ticker() {
@@ -44,6 +46,15 @@ function Command({ label, onPress }: { label: string; onPress: () => void }) {
 export default function App() {
   const pip = usePictureInPicture();
   const [journal, setJournal] = useState('trace éteinte');
+  const [route, setRoute] = useState<'accueil' | 'ailleurs'>('accueil');
+
+  // L'hôte reste monté au-dessus de cet écran, sinon la course confondrait la garantie 5 avec le
+  // démontage de l'hôte, qui est une autre garantie.
+  const navigate = () => {
+    const next = route === 'accueil' ? 'ailleurs' : 'accueil';
+    setRoute(next);
+    void unstable_trace.tap(`route/${next}`);
+  };
 
   const prepare = () => {
     void (async () => {
@@ -85,22 +96,40 @@ export default function App() {
           void unstable_trace.mark('pip/onStart');
           setJournal('fenêtre ouverte — le sous-arbre est projeté');
         }}
+        onStop={() => {
+          void unstable_trace.mark('pip/onStop');
+          setJournal('fenêtre fermée — la vue est revenue à sa place');
+        }}
+        onRestoreRequested={async () => {
+          await unstable_trace.mark('pip/onRestoreRequested');
+          setRoute('accueil');
+          setJournal('retour demandé — l’app a rangé son UI');
+        }}
       >
         <Ticker />
       </PictureInPicture>
 
       <View style={styles.readout}>
         <Text style={styles.state}>
-          supporté {pip.isSupported ? 'oui' : 'non'} · possible {pip.isPossible ? 'oui' : 'non'} ·
-          actif {pip.isActive ? 'oui' : 'non'}
+          {route === 'accueil'
+            ? `supporté ${oui(pip.isSupported)} · possible ${oui(pip.isPossible)} · actif ${oui(pip.isActive)}`
+            : 'écran « ailleurs »'}
         </Text>
-        <Text style={styles.reason}>{pip.unavailabilityReason ?? 'disponible'}</Text>
+        <Text style={styles.reason}>
+          {route === 'accueil'
+            ? (pip.unavailabilityReason ?? 'disponible')
+            : 'la fenêtre doit être restée ouverte'}
+        </Text>
       </View>
 
       <View style={styles.commands}>
         <Command label="1 · préparer la trace" onPress={prepare} />
         <Command label="2 · démarrer la course" onPress={startRun} />
         <Command label="3 · terminer la course" onPress={endRun} />
+        <Command
+          label={route === 'accueil' ? '4 · naviguer ailleurs' : '4 · revenir à l’accueil'}
+          onPress={navigate}
+        />
       </View>
 
       <Text style={styles.journal}>{journal}</Text>

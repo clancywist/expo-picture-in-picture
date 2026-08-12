@@ -99,6 +99,28 @@ dépouillement doit dire :
 L'oracle reste l'assertion Fabric : en Debug, un mécanisme faux ne rend pas une trace incomplète, il
 bloque l'app au premier démontage d'enfant.
 
+### La course des garanties 3 et 5
+
+Une seule course les couvre toutes les deux, parce que **projeter retire l'ancre de l'arbre de
+l'app** : l'hôte projeté *est* la vue source de l'auto-inline. Tout le temps passé fenêtre ouverte
+est donc, tel quel, du temps sans ancre.
+
+Course : préparer, démarrer, **passer en arrière-plan** — la fenêtre s'ouvre — revenir dans l'app
+**par le sélecteur d'apps et non en tapant la fenêtre**, taper `4 · naviguer ailleurs`, puis
+**taper la fenêtre** pour revenir, et terminer.
+
+- `fenêtre tenue N s sans ancre …, fermée sur demande de retour` — garantie 5. Revenir au premier
+  plan et changer d'écran n'a rien fermé ; seul le tap l'a fait. **Premier plan et fenêtre PiP ne
+  s'excluent pas**, et c'est le geste, pas le retour, qui ferme.
+- `la vue est revenue à sa place, index N` — garantie 3. Sa négation est le mode d'échec du
+  prototype : fenêtre fermée, vue restée dans un contrôleur mort **2 min 24 s**, arbre React troué
+  tout ce temps sans que rien crie.
+- À l'écran, l'app doit être **intacte** au retour : le slot rempli, pas de trou.
+
+> **Ne jamais conclure sur la fermeture depuis `xcrun devicectl`.** Piloter le premier plan depuis
+> le Mac ne reproduit pas le tap sur la fenêtre — c'est ce chemin qui a fait attribuer le délégué
+> de retour au passage au premier plan, conclusion fausse retirée depuis.
+
 ### Trois instruments indépendants, et pourquoi
 
 | marqueur | vit sur | ce que son silence prouve |
