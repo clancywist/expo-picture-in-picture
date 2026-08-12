@@ -18,8 +18,8 @@ const oui = (value: boolean) => (value ? 'oui' : 'non');
 const SHAPES = [
   { name: 'slot par défaut', shape: null, aspectRatio: undefined },
   { name: 'barre plate', shape: { height: 72 }, aspectRatio: undefined },
-  { name: 'vignette haute · 0,40', shape: { height: 250, width: 100 }, aspectRatio: undefined },
-  { name: 'ratio imposé · 2,00', shape: null, aspectRatio: 2 },
+  { name: 'vignette haute', shape: { height: 250, width: 100 }, aspectRatio: undefined },
+  { name: 'ratio imposé', shape: null, aspectRatio: 2 },
 ] as const;
 
 // Le contenu monte et démonte des enfants à chaque seconde parce que c'est le seul moyen de le

@@ -10,6 +10,9 @@ import UIKit
 /// enfants au lieu de la vue, bloque l'app au premier démontage en Debug et vide la fenêtre en
 /// silence en Release.
 public class ExpoPictureInPictureView: ExpoView {
+  /// **Ce n'est pas un suivi de montage** : posée à l'init, jamais reprise au démontage. Elle dit
+  /// « la dernière vue construite », ce qui suffit à viser l'hôte unique et ne suffira pas à
+  /// distinguer un hôte démonté d'un hôte pas encore mesuré — c'est le sujet du ticket 12.
   static weak var current: ExpoPictureInPictureView?
 
   let onStart = EventDispatcher()
@@ -29,13 +32,17 @@ public class ExpoPictureInPictureView: ExpoView {
     }
   }
 
-  /// Le ratio imposé par l'app, qui prend le pas sur celui du slot. `nil` — le défaut — laisse la
-  /// fenêtre adopter la forme de l'élément tel qu'il apparaît dans l'app.
   var windowAspectRatio: CGFloat? {
     didSet {
       guard windowAspectRatio != oldValue else { return }
       PipProjection.shared.updateWindowRatio()
     }
+  }
+
+  /// La fenêtre n'emporte de cette taille que sa **forme** : iOS choisit librement l'échelle.
+  var windowContentSize: CGSize {
+    guard let windowAspectRatio, windowAspectRatio > 0 else { return bounds.size }
+    return CGSize(width: bounds.height * windowAspectRatio, height: bounds.height)
   }
 
   weak var projectionHost: UIView?

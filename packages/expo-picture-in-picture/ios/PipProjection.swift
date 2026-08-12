@@ -118,7 +118,9 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
       projectionHost.bottomAnchor.constraint(equalTo: root.bottomAnchor)
     ])
 
-    callViewController.preferredContentSize = Self.windowContentSize(for: host)
+    // `AVPictureInPictureVideoCallViewController` est un `UIViewController` nu, sans API propre :
+    // `preferredContentSize` est le seul levier de taille de la fenêtre.
+    callViewController.preferredContentSize = host.windowContentSize
 
     let source = AVPictureInPictureController.ContentSource(
       activeVideoCallSourceView: host,
@@ -178,13 +180,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     }
   }
 
-  /// L'armement impératif. **Il arme, il ne projette pas** : AVKit n'ouvre la fenêtre que pendant la
-  /// transition vers l'arrière-plan, jamais au premier plan. Un `start()` qui ne fait rien à l'écran
-  /// est le comportement attendu, et c'est le premier malentendu que rencontrera un utilisateur.
-  ///
-  /// La seule chose qui lève ici est l'erreur de développeur. **Une indisponibilité d'environnement
-  /// ne lève jamais** — device incapable, ancre disqualifiée : elles se lisent dans l'état, et un
-  /// armement qu'elles refusent se rattrape tout seul dès que la condition revient.
+  /// L'armement impératif — `MissingHostException` porte ce qui lève ici, et ce qui ne lève jamais.
   func armImperatively() throws {
     guard ExpoPictureInPictureView.current != nil else { throw MissingHostException() }
     setArmed(true)
@@ -229,19 +225,6 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     PipTrace.shared.log("pip/desarme")
   }
 
-  /// `AVPictureInPictureVideoCallViewController` est un `UIViewController` nu, sans API propre :
-  /// `preferredContentSize` est le seul levier de taille de la fenêtre. Et la fenêtre n'en emporte
-  /// que la **forme** — iOS choisit librement l'échelle, de 145 à 418 px de large sur les relevés —
-  /// mais il ne clampe pas : 5,417 demandé rend 5,429, et 0,400 rend 0,399.
-  ///
-  /// Le repli du slot nul n'existe pas, et son absence est délibérée : l'armement attend une passe
-  /// de layout qui pose un rectangle non nul, donc aucun chemin n'arrive ici avec un slot à zéro.
-  private static func windowContentSize(for host: ExpoPictureInPictureView) -> CGSize {
-    let slot = host.bounds.size
-    guard let ratio = host.windowAspectRatio, ratio > 0 else { return slot }
-    return CGSize(width: slot.height * ratio, height: slot.height)
-  }
-
   /// Relit la forme demandée — le slot a pu être redimensionné, l'app a pu imposer un ratio.
   ///
   /// **Jamais pendant la projection** : `bounds` est alors celui de la fenêtre PiP et non du slot,
@@ -249,7 +232,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   func updateWindowRatio() {
     guard let callViewController, let host, host.projectionHost == nil else { return }
 
-    let size = Self.windowContentSize(for: host)
+    let size = host.windowContentSize
     guard size != callViewController.preferredContentSize else { return }
     callViewController.preferredContentSize = size
 

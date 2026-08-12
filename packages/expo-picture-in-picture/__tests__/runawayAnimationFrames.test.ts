@@ -156,4 +156,32 @@ describe('sonde des boucles d’animation emballées', () => {
 
     expect(callback).toHaveBeenCalled();
   });
+
+  // Une boucle déjà lancée tient sa propre référence vers la fonction du moment où elle a démarré,
+  // et rien ne l'oblige à relire le global à chaque tour. Elle continue donc d'appeler la sonde
+  // après sa dépose : celle-ci doit rester une passerelle, et non chercher un original rendu.
+  it('honore encore les rAF pris pendant qu’elle était posée', async () => {
+    await watch();
+    project();
+    const patched = globalThis.requestAnimationFrame;
+    publishAppState('active');
+    const callback = jest.fn();
+
+    patched(callback);
+    scheduled.forEach((run) => run());
+
+    expect(callback).toHaveBeenCalled();
+  });
+
+  // Une fois l'avertissement donné, la sonde n'a plus rien à dire — et compter chaque appel d'une
+  // boucle à 119 000 tours/s n'est pas gratuit, fût-ce en dev.
+  it('se retire dès qu’elle a averti', async () => {
+    const original = globalThis.requestAnimationFrame;
+    await watch();
+    project();
+
+    loop(119_000, 1);
+
+    expect(globalThis.requestAnimationFrame).toBe(original);
+  });
 });

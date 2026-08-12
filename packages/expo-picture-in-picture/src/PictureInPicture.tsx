@@ -11,7 +11,6 @@ type NativeEventHandler = (event: { nativeEvent: Record<string, never> }) => voi
 
 type NativeViewProps = Pick<PictureInPictureProps, 'children' | 'style'> & {
   autoEnter: boolean;
-  /** `aspectRatio` est aussi un style Yoga : côté natif, la prop porte ce qu'elle décrit vraiment. */
   windowAspectRatio?: number;
   onStart: NativeEventHandler;
   onStop: NativeEventHandler;
@@ -61,10 +60,7 @@ function useUnmountGuard(): void {
   );
 }
 
-/**
- * La sonde de dev des boucles `rAF` emballées. En production elle n'existe pas : `__DEV__` est lu
- * dans le corps de l'effet pour que le bundler la retire entièrement du bundle de release.
- */
+/** La sonde de dev des boucles `rAF` emballées — rien ne s'installe en production. */
 function useRunawayAnimationFrameWarning(): void {
   useEffect(() => (__DEV__ ? watchRunawayAnimationFrames() : undefined), []);
 }

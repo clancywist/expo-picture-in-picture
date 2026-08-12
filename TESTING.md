@@ -126,6 +126,14 @@ Course : préparer, démarrer, **passer en arrière-plan** — la fenêtre s'ouv
   contenu à la fermeture, sans que rien n'ait bougé autour**. C'est là que se juge le remplacement :
   l'app est au premier plan pendant que la fenêtre l'est aussi, et les deux s'y voient ensemble.
 
+> **Le remplacement monte et démonte pendant que la vue projetée est absente de son parent**, et
+> c'est une fratrie que le mécanisme prouvé n'avait pas : jusqu'ici l'hôte était seul chez son
+> parent. Fabric monte et démonte par index, et l'index qu'il croit tenir est celui de l'arbre
+> React, où la vue projetée est encore là. **L'oracle est le même que celui de la garantie 4** :
+> l'assertion de `RCTViewComponentView`, vivante en Debug seulement. Une course qui ouvre puis ferme
+> la fenêtre deux ou trois fois sans planter est ce qui couvre ce cas — il n'est couvert nulle part
+> ailleurs, et le seam C n'en voit rien.
+
 > **Ne jamais conclure sur la fermeture depuis `xcrun devicectl`.** Piloter le premier plan depuis
 > le Mac ne reproduit pas le tap sur la fenêtre — c'est ce chemin qui a fait attribuer le délégué
 > de retour au passage au premier plan, conclusion fausse retirée depuis.
