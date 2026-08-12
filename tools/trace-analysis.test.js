@@ -123,8 +123,6 @@ describe('vivacité des trois instruments', () => {
     expect(silence.label).toMatch(/INSTRUMENT AFFAMÉ/);
   });
 
-  // Un instrument qui meurt sans jamais revenir ne laisse aucun écart entre deux relevés : sans
-  // borner les séries aux deux bouts de la trace, c'est le silence le plus grave qui passe inaperçu.
   it('démasque un instrument qui se tait jusqu’à la fin de la trace', () => {
     const events = healthyRun(20).filter((event) => !/^jstick\/(1[0-9]|20)$/.test(event.msg));
 
