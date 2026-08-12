@@ -19,8 +19,9 @@ npm run ios          # expo run:ios --device
 
 - **Device physique obligatoire.** `isPictureInPictureSupported()` est faux en simulateur et le PiP
   n'y fonctionne pas du tout. Une course lancée en simulateur ne mesure rien.
-- **Trois courses couvrent les cinq garanties** : 1 et 2, puis 3 et 5, puis 4. Leurs protocoles sont
-  plus bas, un par section.
+- **Trois courses couvrent les cinq garanties** : 1 et 2, puis 3 et 5, puis 4. Une quatrième couvre
+  le désarmement, qui n'est pas une garantie de mécanisme mais se prouve du même canal. Leurs
+  protocoles sont plus bas, un par section.
 - **La suite tourne en Debug**, parce que **l'assertion Fabric est l'oracle** : elle n'est vivante
   que là. Les deux modes d'échec sont mis côte à côte plus bas, dans la course de la garantie 4.
 - **Canal de mesure : la trace fichier sur le device**, pas les logs Metro ni un flux réseau.
@@ -179,6 +180,34 @@ la garantie 4 impossible à traiter comme un confort de propreté :
 
 Un build Release qui « passe » ne prouve donc rien : c'est là que la fenêtre se vide en silence,
 plus tard, chez l'utilisateur. **Sans cette garde, le bug est invisible en production.**
+
+### La course du désarmement
+
+L'utilisateur dépingle le contenu, et il faut qu'il en soit débarrassé. **Armer est un abonnement
+permanent** : un seul armement rouvre la fenêtre à chaque passage en arrière-plan, indéfiniment, et
+il **survit à une fermeture demandée par l'utilisateur**.
+
+Course : préparer, démarrer, **passer en arrière-plan** — la fenêtre s'ouvre — revenir, taper
+`6 · désarmer`, **repasser en arrière-plan**, attendre quelques secondes, revenir, terminer.
+
+- `N désarmement(s), puis M passage(s) en arrière-plan sans aucune ouverture` — c'est le verdict, et
+  c'est le seul.
+
+> **Vérifier que la fenêtre s'est fermée ne prouve rien**, et c'est le piège que cette course existe
+> pour éviter : `stopPictureInPicture()` ferme la fenêtre en cours sans rien désarmer, et elle
+> revient à la sortie suivante. **La mesure est la sortie suivante**, jamais la fermeture. Un
+> dépouillement qui dit `le désarmement n'a pas été exercé` désigne exactement cette course-là :
+> l'app n'est pas ressortie après le désarmement, et rien n'a été mesuré.
+
+Le contre-test se lit dans le même verdict : rendre `disarm` inopérant dans
+[`PipProjection.swift`](packages/expo-picture-in-picture/ios/PipProjection.swift) — n'y laisser que
+la ligne de trace — rétablit le comportement d'avant ce ticket, et la course rend alors
+`N ouverture(s) après un désarmement`. **Reposer le seul drapeau d'auto-inline n'est pas un
+désarmement établi** : c'est la destruction du contrôleur qui l'est, et elle seule.
+
+Le réarmement (`6 · réarmer`) rouvre la fenêtre à la sortie suivante, et c'est normal : le
+dépouillement borne chaque désarmement au réarmement qui le suit, pour ne pas prendre un second
+cycle pour un désarmement défait.
 
 ### Trois instruments indépendants, et pourquoi
 

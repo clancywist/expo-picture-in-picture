@@ -40,8 +40,12 @@ const PROJECTED = /^pip\/projection\/idx=\d+\//;
 const RESTORE_REQUESTED = /^pip\/restauration\/demandee$/;
 const RESTITUTION = /^pip\/restitution\/idx=(\d+)$/;
 const ORPHANED = /^pip\/restitution\/PARENT-ABSENT$/;
+const DID_START = /^pip\/didStart$/;
 const DID_STOP = /^pip\/didStop$/;
 const HOST_UNMOUNTED = /^view\/willMove\/de=.+\/vers=nil$/;
+const ARMED = /^pip\/arme\//;
+const DISARMED = /^pip\/desarme$/;
+const BACKGROUND = /^app\/background$/;
 
 function parseTrace(text) {
   const events = [];
@@ -244,6 +248,35 @@ function windowEpisodes(events, bounds) {
   }));
 }
 
+// Ce qu'un désarmement doit défaire est l'abonnement, pas la fenêtre : un armement rouvre la fenêtre
+// à **chaque** passage en arrière-plan et survit à une fermeture demandée par l'utilisateur. Une
+// fenêtre qui se ferme au désarmement ne prouve donc rien du tout — la mesure est la sortie
+// suivante, et elle seule.
+//
+// Chaque désarmement est borné au réarmement qui le suit : une course qui réarme pour enchaîner un
+// second cycle rouvrira la fenêtre, et c'est son objet.
+//
+// **L'ouverture se compte dans toute la fenêtre, jamais après la balise `background`** : `didStart`
+// précède cette balise de 0,18 à 0,23 s, la fenêtre s'ouvrant *pendant* la transition. Une
+// réouverture se lirait donc comme antérieure à la sortie qui l'a causée.
+function disarmEpisodes(events) {
+  const episodes = [];
+
+  for (const event of events) {
+    if (DISARMED.test(event.msg)) {
+      episodes.push({ backgrounds: 0, starts: 0, rearmed: false });
+      continue;
+    }
+    const episode = episodes[episodes.length - 1];
+    if (!episode || episode.rearmed) continue;
+    if (ARMED.test(event.msg)) episode.rearmed = true;
+    else if (BACKGROUND.test(event.msg)) episode.backgrounds++;
+    else if (DID_START.test(event.msg)) episode.starts++;
+  }
+
+  return episodes;
+}
+
 function runSegments(events) {
   const runs = [];
   for (const event of events) {
@@ -399,6 +432,7 @@ function analyse(text) {
     instruments,
     projection: projection(events),
     window: windowEpisodes(events, bounds),
+    disarm: disarmEpisodes(events),
     silences: silenceWindows(instruments, samples),
     anchor: {
       observed: samples.filter((s) => s.data.awin !== undefined).length,
@@ -560,6 +594,36 @@ function verdictGarde(report) {
   return lines;
 }
 
+function verdictDesarmement(report) {
+  if (!report.disarm.length) {
+    return ['  ! aucun désarmement dans cette trace — rien ici ne dit qu’il défait l’armement'];
+  }
+
+  const sorties = report.disarm.reduce((total, episode) => total + episode.backgrounds, 0);
+  const ouvertures = report.disarm.reduce((total, episode) => total + episode.starts, 0);
+  const desarmements = `${report.disarm.length} désarmement(s)`;
+
+  if (ouvertures) {
+    return [
+      `  ✗ ${ouvertures} ouverture(s) après un désarmement — armer est un abonnement permanent, ` +
+        'et il n’a pas été défait : la fenêtre reviendra à chaque sortie',
+    ];
+  }
+
+  // Un désarmement se juge un par un, et non sur la somme des sorties : un seul qui n'a pas été
+  // suivi d'un passage en arrière-plan n'a rien mesuré, et les cycles voisins ne répondent pas pour
+  // lui. La somme, elle, laisserait un cycle muet passer en vert derrière un cycle exercé.
+  const exerces = report.disarm.filter((episode) => episode.backgrounds > 0).length;
+  if (exerces < report.disarm.length) {
+    return [
+      `  ! ${desarmements}, dont ${exerces} suivi(s) d’un passage en arrière-plan — les autres ` +
+        'n’ont rien mesuré, et la fermeture de la fenêtre, elle, ne prouve rien',
+    ];
+  }
+
+  return [`  ✓ ${desarmements}, puis ${sorties} passage(s) en arrière-plan sans aucune ouverture`];
+}
+
 function verdictSilences(report) {
   if (!report.silences.length) {
     return ['  ✓ aucun silence : les trois instruments ont écrit sans interruption'];
@@ -633,6 +697,7 @@ function formatReport(report) {
     ...verdictSousArbre(report),
     ...verdictFenetre(report),
     ...verdictGarde(report),
+    ...verdictDesarmement(report),
     ...verdictSilences(report),
     ...verdictAncre(report),
     '',

@@ -53,6 +53,7 @@ export default function App() {
   const [route, setRoute] = useState<'accueil' | 'ailleurs'>('accueil');
   const [hostMounted, setHostMounted] = useState(true);
   const [unmountArmed, setUnmountArmed] = useState(false);
+  const [armed, setArmed] = useState(true);
 
   // L'hôte reste monté au-dessus de cet écran, sinon la course confondrait la garantie 5 avec le
   // démontage de l'hôte, qui est une autre garantie.
@@ -60,6 +61,19 @@ export default function App() {
     const next = route === 'accueil' ? 'ailleurs' : 'accueil';
     setRoute(next);
     void unstable_trace.tap(`route/${next}`);
+  };
+
+  // Le geste que la course du désarmement mesure. Ce qui se juge n'est pas ce qu'il fait à l'écran —
+  // rien, si la fenêtre est fermée — mais ce qui **ne** se produit **pas** à la sortie suivante.
+  const toggleArm = () => {
+    const next = !armed;
+    setArmed(next);
+    void unstable_trace.tap(`armement/${next ? 'arme' : 'desarme'}`);
+    setJournal(
+      next
+        ? 'réarmé — repasser en arrière-plan rouvrira la fenêtre'
+        : 'désarmé — repasser en arrière-plan : rien ne doit s’ouvrir'
+    );
   };
 
   const armUnmount = () => {
@@ -117,7 +131,7 @@ export default function App() {
           prototype ont mesuré « hors écran » en croyant mesurer « à l'écran » pour l'avoir oublié. */}
       {hostMounted ? (
         <PictureInPicture
-          autoEnter
+          autoEnter={armed}
           style={styles.slot}
           onStart={() => {
             void unstable_trace.mark('pip/onStart');
@@ -169,6 +183,7 @@ export default function App() {
           }
           onPress={armUnmount}
         />
+        <Command label={armed ? '6 · désarmer' : '6 · réarmer'} onPress={toggleArm} />
       </View>
 
       <Text style={styles.journal}>{journal}</Text>

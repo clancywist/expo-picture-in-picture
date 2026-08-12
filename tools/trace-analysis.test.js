@@ -361,6 +361,81 @@ describe('garde de démontage', () => {
   });
 });
 
+// Armer est un abonnement permanent : un seul armement rouvre la fenêtre à chaque passage en
+// arrière-plan, et il survit à une fermeture demandée par l'utilisateur. Ce qui se mesure ici n'est
+// donc jamais la fermeture d'une fenêtre — c'est ce qui se passe à la sortie **suivante**.
+describe('désarmement', () => {
+  function disarmed({ reopens = false, background = true, rearm = false } = {}) {
+    const life = [
+      { mono: 2, msg: 'pip/didStart' },
+      { mono: 2.1, msg: 'pip/projection/idx=3/enfants=2' },
+      { mono: 5, msg: 'pip/didStop' },
+      { mono: 5.1, msg: 'pip/restitution/idx=3' },
+      { mono: 6, origin: 'j', msg: 'tap/1/armement/desarme' },
+      { mono: 6.1, msg: 'pip/desarme' },
+    ];
+    if (rearm) life.push({ mono: 7, msg: 'pip/arme/slot=390x72/possible=1' });
+    if (reopens) life.push({ mono: 8, msg: 'pip/didStart' });
+    if (background) life.push({ mono: 8.2, origin: 'j', msg: 'app/background' });
+    return [...healthyRun(12), ...life].sort((a, b) => a.mono - b.mono);
+  }
+
+  it('compte une sortie sans ouverture comme un désarmement tenu', () => {
+    const report = analyse(buildTrace(disarmed()));
+
+    expect(report.disarm).toEqual([expect.objectContaining({ backgrounds: 1, starts: 0 })]);
+    expect(formatReport(report)).toMatch(/1 passage\(s\) en arrière-plan sans aucune ouverture/);
+  });
+
+  // Le mode d'échec que ce verdict existe pour attraper : `stopPictureInPicture()` ferme la fenêtre
+  // sans rien désarmer, et elle revient à la sortie suivante — indéfiniment, sans que l'utilisateur
+  // puisse s'en débarrasser.
+  it('signale une fenêtre rouverte après le désarmement', () => {
+    const report = analyse(buildTrace(disarmed({ reopens: true })));
+
+    expect(report.disarm[0].starts).toBe(1);
+    expect(formatReport(report)).toMatch(/abonnement permanent.*n’a pas été défait/s);
+  });
+
+  it('dit qu’un désarmement sans sortie ensuite n’a pas été exercé', () => {
+    const report = analyse(buildTrace(disarmed({ background: false })));
+
+    expect(report.disarm[0].backgrounds).toBe(0);
+    expect(formatReport(report)).toMatch(/la fermeture de la fenêtre, elle, ne prouve rien/);
+  });
+
+  // Une course en enchaîne plusieurs. Jugés sur la somme des sorties, un cycle muet passerait en
+  // vert derrière un cycle exercé — et c'est le cycle muet qui aurait dû être refait.
+  it('ne laisse pas un cycle exercé répondre pour un cycle qui n’a rien mesuré', () => {
+    const report = analyse(
+      buildTrace([
+        ...disarmed(),
+        { mono: 9, msg: 'pip/arme/slot=390x72/possible=1' },
+        { mono: 10, msg: 'pip/desarme' },
+      ])
+    );
+
+    expect(report.disarm).toHaveLength(2);
+    expect(formatReport(report)).toMatch(/2 désarmement\(s\), dont 1 suivi\(s\)/);
+  });
+
+  // Une course qui réarme pour enchaîner un second cycle rouvrira la fenêtre, et c'est son objet.
+  // Sans borner chaque désarmement au réarmement qui le suit, ce verdict crierait au loup.
+  it('ne prend pas une ouverture après réarmement pour un désarmement défait', () => {
+    const report = analyse(buildTrace(disarmed({ rearm: true, reopens: true })));
+
+    expect(report.disarm[0].starts).toBe(0);
+    expect(formatReport(report)).not.toMatch(/n’a pas été défait/);
+  });
+
+  it('ne conclut rien quand la course n’a jamais désarmé', () => {
+    const report = analyse(buildTrace(healthyRun(5)));
+
+    expect(report.disarm).toEqual([]);
+    expect(formatReport(report)).toMatch(/aucun désarmement dans cette trace/);
+  });
+});
+
 describe('dérive montre / monotone', () => {
   it('lit un device endormi dans l’écart entre les deux horloges', () => {
     const events = healthyRun(5);

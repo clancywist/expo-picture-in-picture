@@ -105,6 +105,42 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
       controller.isPictureInPicturePossible ? 1 : 0))
   }
 
+  /// Désarme — c'est-à-dire défait l'abonnement, et non ferme la fenêtre.
+  ///
+  /// **`stopPictureInPicture()` ne désarme pas.** Il ferme la fenêtre en cours, en passant par le
+  /// délégué de restitution, et elle **se rouvre à la sortie suivante** : un armement rouvre la
+  /// fenêtre à chaque passage en arrière-plan, indéfiniment, et survit à une fermeture demandée par
+  /// l'utilisateur. Sans ce chemin-ci, l'utilisateur qui dépingle ne peut plus s'en débarrasser.
+  /// **Détruire le contrôleur est le seul désarmement réel établi**, et c'est ce que fait ce code.
+  ///
+  /// L'hôte est comparé avant tout : une autre vue qui pose `autoEnter = false` — un hôte qui vient
+  /// de monter, un remontage à chaud — ne doit pas défaire l'armement de celle qui projette.
+  ///
+  /// **`onStop` n'est pas tiré d'ici, et c'est une décision.** Cet événement dit qu'iOS a fermé la
+  /// fenêtre ; désarmer est l'acte de l'app elle-même, et elle n'a pas à s'en apprendre la nouvelle.
+  /// En tirer un ici doublerait par ailleurs celui qu'un `didStop` de fin de vie du contrôleur
+  /// pourrait encore livrer — ce que la fenêtre devient à sa destruction n'est pas établi.
+  func disarm(host: ExpoPictureInPictureView) {
+    guard self.host === host else { return }
+
+    // La vue rentre **avant** que le contrôleur ne meure : `didStop` ne viendrait plus la chercher,
+    // et elle resterait orpheline dans une fenêtre morte. Le chemin est idempotent, et ce second
+    // appelant est la raison pour laquelle il doit le rester.
+    restoreProjectedView()
+
+    // Un retour demandé et resté sans réponse retiendrait iOS et, une fois le contrôleur détruit, sa
+    // continuation survivrait à ce qu'elle devait fermer.
+    finishRestore()
+
+    controller?.canStartPictureInPictureAutomaticallyFromInline = false
+    controller = nil
+    callViewController = nil
+    projectionHost = nil
+    self.host = nil
+
+    PipTrace.shared.log("pip/desarme")
+  }
+
   /// Déplace la **vue-composant elle-même** dans la fenêtre, jamais ses enfants — voir
   /// `ExpoPictureInPictureView` pour ce qui rend ce déplacement légal.
   private func project() {

@@ -66,6 +66,11 @@ const NativeView: ComponentType<NativeViewProps> =
  * *pendant la transition* vers l'arrière-plan, jamais pendant que l'app est au premier plan. Un
  * armement qui ne « fait rien » à l'écran est le comportement attendu, pas une panne.
  *
+ * **Et fermer la fenêtre ne désarme pas** : l'abonnement survit à une fermeture demandée par
+ * l'utilisateur, et la fenêtre revient à chaque sortie de l'app. Repasser `autoEnter` à `false` est
+ * ce qui le défait pour de bon — la vue revient à sa place, et la sortie suivante n'ouvre plus
+ * rien. Désarmer fenêtre fermée est légal et sans effet.
+ *
  * L'hôte doit rester monté et occuper un rectangle non nul dans les bounds de sa fenêtre. La
  * condition est géométrique : il peut être d'opacité nulle ou recouvert par un écran opaque. Une
  * fenêtre déjà ouverte, elle, survit à la disparition de son ancre : naviguer ailleurs pendant la
@@ -108,7 +113,7 @@ async function start(): Promise<void> {
 
 async function stop(): Promise<void> {
   throw new Error(
-    'expo-picture-in-picture : stop() ne peut encore rien désarmer, le désarmement n’est pas implémenté.'
+    'expo-picture-in-picture : stop() n’est pas encore implémenté ; désarmer se fait en repassant la prop autoEnter de l’hôte à false.'
   );
 }
 

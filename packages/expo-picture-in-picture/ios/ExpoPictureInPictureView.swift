@@ -19,7 +19,13 @@ public class ExpoPictureInPictureView: ExpoView {
   let onRestoreRequested = EventDispatcher()
 
   var autoEnter = false {
-    didSet { armIfPossible() }
+    didSet {
+      if autoEnter {
+        armIfPossible()
+      } else {
+        PipProjection.shared.disarm(host: self)
+      }
+    }
   }
 
   weak var projectionHost: UIView?
