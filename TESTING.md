@@ -80,6 +80,25 @@ fichier, sur la même horloge, dépouillés hors ligne.
 Le dépouillement rend un **verdict** avant de rendre des chiffres : ce qui a été perdu, ce qui
 s'est tu, et lequel des trois instruments s'est tu.
 
+### La course des garanties 1 et 2
+
+L'app d'exemple monte l'hôte avec `autoEnter`, et son contenu **monte et démonte des enfants à
+chaque seconde en se marquant à chaque rendu**. La garantie 2 se joue fenêtre ouverte, app en
+arrière-plan, là où aucun appui de l'opérateur ne peut aller : elle ne peut donc être exercée que
+par le contenu lui-même.
+
+Course : préparer, démarrer, **passer en arrière-plan** — la fenêtre s'ouvre pendant la transition —
+laisser tourner plusieurs minutes en utilisant le téléphone, revenir, terminer. Ce que le
+dépouillement doit dire :
+
+- `sous-arbre projeté : N rendus, … aucun rendu sauté` — garantie 1. Un rendu sauté pendant que les
+  trois instruments tiennent est un sous-arbre qui a cessé de rendre sans que la machine s'arrête.
+- `enfants montés et démontés pendant la course : 0, 1, 2, 3` — garantie 2. Une seule valeur dit que
+  la structure n'a pas bougé et que **la garantie n'a pas été exercée**, quoi que dise le reste.
+
+L'oracle reste l'assertion Fabric : en Debug, un mécanisme faux ne rend pas une trace incomplète, il
+bloque l'app au premier démontage d'enfant.
+
 ### Trois instruments indépendants, et pourquoi
 
 | marqueur | vit sur | ce que son silence prouve |

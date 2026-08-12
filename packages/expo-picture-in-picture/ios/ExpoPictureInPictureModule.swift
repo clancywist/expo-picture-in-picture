@@ -9,7 +9,13 @@ public class ExpoPictureInPictureModule: Module {
       AVPictureInPictureController.isPictureInPictureSupported()
     }
 
-    View(ExpoPictureInPictureView.self) {}
+    View(ExpoPictureInPictureView.self) {
+      Events("onStart")
+
+      Prop("autoEnter") { (view: ExpoPictureInPictureView, autoEnter: Bool) in
+        view.autoEnter = autoEnter
+      }
+    }
 
     // Harnais de trace — surface de mainteneur, éteinte par défaut. Voir `PipTrace.swift`.
 

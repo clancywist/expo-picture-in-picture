@@ -26,6 +26,11 @@ const SILENCE_LABELS = {
 
 const ANCHOR_FIELDS = ['awin', 'avis', 'ahid', 'aw', 'ah'];
 
+// Le sous-arbre projeté se marque lui-même à chaque rendu. Il ne rejoint pas les trois instruments
+// ci-dessus : eux mesurent la machine et se recoupent entre eux, celui-ci mesure ce que l'app a
+// bien voulu instrumenter et son absence ne prouve rien.
+const CONTENT = /^content\/(\d+)\/enfants=(\d+)$/;
+
 function parseTrace(text) {
   const events = [];
   let malformed = 0;
@@ -154,6 +159,25 @@ function silenceWindows(instruments, samples) {
       label: SILENCE_LABELS[names.join(',')] ?? `silence de : ${names.join(', ')}`,
     };
   });
+}
+
+function projection(events) {
+  const series = [];
+  const childCounts = new Set();
+  for (const event of events) {
+    const match = CONTENT.exec(event.msg);
+    if (!match) continue;
+    series.push({ n: Number(match[1]), mono: event.mono, wall: event.wall });
+    childCounts.add(Number(match[2]));
+  }
+
+  return {
+    observed: series.length,
+    first: series.length ? series[0].n : null,
+    last: series.length ? series[series.length - 1].n : null,
+    skipped: skippedNumbers(series),
+    childCounts: [...childCounts].sort((a, b) => a - b),
+  };
 }
 
 function runSegments(events) {
@@ -305,6 +329,7 @@ function analyse(text) {
     },
     runs,
     instruments,
+    projection: projection(events),
     silences: silenceWindows(instruments, samples),
     anchor: {
       observed: samples.filter((s) => s.data.awin !== undefined).length,
@@ -364,6 +389,28 @@ function formatReport(report) {
       `  ${ok(data.skipped.length === 0)} ${name} — ${data.label} : ${data.observed} relevés, ` +
         `${data.first} → ${data.last}` +
         (data.skipped.length ? `, ${data.skipped.length} numéro(s) sauté(s) : ${data.skipped.slice(0, 12).join(', ')}` : ', aucun numéro sauté')
+    );
+  }
+
+  const projected = report.projection;
+  if (!projected.observed) {
+    out.push(
+      '  ! sous-arbre projeté jamais relevé — le contenu de la course ne s’est pas marqué, ' +
+        'rien ici ne dit s’il a rendu'
+    );
+  } else {
+    out.push(
+      `  ${ok(projected.skipped.length === 0)} sous-arbre projeté : ${projected.observed} rendus, ` +
+        `${projected.first} → ${projected.last}` +
+        (projected.skipped.length
+          ? `, ${projected.skipped.length} rendu(s) sauté(s) : ${projected.skipped.slice(0, 12).join(', ')}`
+          : ', aucun rendu sauté')
+    );
+    out.push(
+      projected.childCounts.length > 1
+        ? `  ✓ enfants montés et démontés pendant la course : ${projected.childCounts.join(', ')}`
+        : `  ! enfants toujours ${projected.childCounts[0]} — la structure du sous-arbre n’a pas ` +
+          'bougé, le remontage d’enfants n’a pas été exercé'
     );
   }
 

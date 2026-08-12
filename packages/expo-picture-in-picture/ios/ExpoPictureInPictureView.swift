@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import UIKit
 
 /// L'hôte de la projection.
 ///
@@ -13,8 +14,43 @@ import ExpoModulesCore
 public class ExpoPictureInPictureView: ExpoView {
   static weak var current: ExpoPictureInPictureView?
 
+  let onStart = EventDispatcher()
+
+  var autoEnter = false {
+    didSet { armIfPossible() }
+  }
+
+  weak var projectionHost: UIView?
+
   public required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     ExpoPictureInPictureView.current = self
+  }
+
+  public override func layoutSubviews() {
+    // Yoga continue de poser le frame de cette vue depuis l'arbre d'origine. Tant qu'elle est
+    // projetée, c'est l'hôte côté fenêtre qui a le dernier mot.
+    if let projectionHost, frame != projectionHost.bounds {
+      frame = projectionHost.bounds
+    }
+    super.layoutSubviews()
+    armIfPossible()
+  }
+
+  /// Dit qui détient la vue à chaque mouvement — le seul instrument qui montre le mécanisme à
+  /// l'œuvre, et l'oracle d'un démontage qui aurait atteint la vue encore projetée.
+  public override func willMove(toSuperview newSuperview: UIView?) {
+    let name = { (view: UIView?) in view.map { String(describing: type(of: $0)) } ?? "nil" }
+    PipTrace.shared.log("view/willMove/de=\(name(superview))/vers=\(name(newSuperview))")
+    super.willMove(toSuperview: newSuperview)
+  }
+
+  /// **Ne jamais armer dans le tick du montage** : au premier layout le slot est mesuré à 0×0 trois
+  /// fois sur trois, et un run antérieur a même trouvé la vue inexistante. L'armement attend donc
+  /// une passe de layout qui a posé un rectangle non nul dans une fenêtre — ce qui est aussi la
+  /// condition qu'iOS relit pour ouvrir la fenêtre.
+  private func armIfPossible() {
+    guard autoEnter, window != nil, bounds.width > 0, bounds.height > 0 else { return }
+    PipProjection.shared.arm(host: self)
   }
 }

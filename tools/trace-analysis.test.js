@@ -152,6 +152,48 @@ describe('vivacité des trois instruments', () => {
   });
 });
 
+describe('vivacité du sous-arbre projeté', () => {
+  function withContent(seconds, { children = (i) => i % 4, drop = () => false } = {}) {
+    const events = healthyRun(seconds);
+    const content = [];
+    for (let i = 1; i <= seconds; i++) {
+      if (drop(i)) continue;
+      content.push({ mono: i + 0.3, origin: 'j', msg: `content/${i}/enfants=${children(i)}` });
+    }
+    return [...events, ...content].sort((a, b) => a.mono - b.mono);
+  }
+
+  it('compte les rendus du contenu et relève l’amplitude de sa structure', () => {
+    const { projection } = analyse(buildTrace(withContent(8)));
+
+    expect(projection.observed).toBe(8);
+    expect(projection.skipped).toEqual([]);
+    expect(projection.childCounts).toEqual([0, 1, 2, 3]);
+  });
+
+  it('signale les rendus manquants — le sous-arbre a cessé de ticker sans que rien d’autre se taise', () => {
+    const { projection } = analyse(buildTrace(withContent(8, { drop: (i) => i === 4 || i === 5 })));
+
+    expect(projection.skipped).toEqual([4, 5]);
+  });
+
+  it('dit qu’une structure figée n’exerce pas le remontage d’enfants', () => {
+    const { projection } = analyse(buildTrace(withContent(8, { children: () => 2 })));
+
+    expect(projection.childCounts).toEqual([2]);
+    expect(formatReport(analyse(buildTrace(withContent(8, { children: () => 2 }))))).toMatch(
+      /structure du sous-arbre n’a pas bougé/
+    );
+  });
+
+  it('ne conclut rien quand la course n’a pas instrumenté le contenu', () => {
+    const report = analyse(buildTrace(healthyRun(5)));
+
+    expect(report.projection.observed).toBe(0);
+    expect(formatReport(report)).toMatch(/jamais relevé/);
+  });
+});
+
 describe('dérive montre / monotone', () => {
   it('lit un device endormi dans l’écart entre les deux horloges', () => {
     const events = healthyRun(5);

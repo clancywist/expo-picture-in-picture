@@ -5,6 +5,8 @@ import { Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 
 const RUN = 'demo';
 
+// Le contenu monte et démonte des enfants à chaque seconde parce que c'est le seul moyen de le
+// faire fenêtre ouverte, app en arrière-plan, là où aucun appui de l'opérateur ne peut aller.
 function Ticker() {
   const [tick, setTick] = useState(0);
 
@@ -13,10 +15,20 @@ function Ticker() {
     return () => clearInterval(id);
   }, []);
 
+  const children = tick % 4;
+
+  useEffect(() => {
+    void unstable_trace.mark(`content/${tick}/enfants=${children}`);
+  }, [tick, children]);
+
   return (
     <View style={styles.tickerBody}>
       <Text style={styles.tickerValue}>{tick}</Text>
-      <Text style={styles.tickerLabel}>sous-arbre React vivant</Text>
+      <View style={styles.tickerChildren}>
+        {Array.from({ length: children }, (_, index) => (
+          <View key={index} style={styles.tickerChild} />
+        ))}
+      </View>
     </View>
   );
 }
@@ -66,7 +78,14 @@ export default function App() {
       {/* L'ancre est posée à un emplacement fixe et n'entre jamais dans une vue défilante :
           atteindre une commande ne doit pas pouvoir déplacer la variable mesurée. Deux courses du
           prototype ont mesuré « hors écran » en croyant mesurer « à l'écran » pour l'avoir oublié. */}
-      <PictureInPicture style={styles.slot}>
+      <PictureInPicture
+        autoEnter
+        style={styles.slot}
+        onStart={() => {
+          void unstable_trace.mark('pip/onStart');
+          setJournal('fenêtre ouverte — le sous-arbre est projeté');
+        }}
+      >
         <Ticker />
       </PictureInPicture>
 
@@ -94,7 +113,8 @@ const styles = StyleSheet.create({
   slot: { backgroundColor: '#1d1d24', borderRadius: 12, height: 120, overflow: 'hidden' },
   tickerBody: { alignItems: 'center', flex: 1, gap: 4, justifyContent: 'center' },
   tickerValue: { color: '#f5f5f7', fontSize: 44, fontVariant: ['tabular-nums'], fontWeight: '700' },
-  tickerLabel: { color: '#8e8e9a', fontSize: 13 },
+  tickerChildren: { flexDirection: 'row', gap: 8, height: 12 },
+  tickerChild: { backgroundColor: '#5b5be0', borderRadius: 6, height: 12, width: 12 },
   readout: { gap: 4 },
   state: { color: '#f5f5f7', fontSize: 15 },
   reason: { color: '#8e8e9a', fontSize: 13 },
