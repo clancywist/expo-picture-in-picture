@@ -1,0 +1,15 @@
+node_modules/
+.expo/
+*.tsbuildinfo
+
+# Projets natifs régénérés par `expo prebuild`.
+example/ios/
+example/android/
+
+# Traces tirées du device.
+/traces/
+
+.DS_Store
+
+# Le prototype jetable est versionné dans son propre dépôt.
+experiments/video-pip-probe/

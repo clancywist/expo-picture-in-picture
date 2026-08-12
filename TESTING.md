@@ -1,0 +1,163 @@
+# Tester `expo-picture-in-picture`
+
+Ce qui est couvert, c'est le **registre des garanties de mécanisme** de [`SPEC.md`](SPEC.md) §4.1.
+La lib ne répond pas du contenu projeté : un test qui vérifierait *comment* la vue est reparentée
+plutôt que *qu'elle rend toujours* serait à réécrire au premier refactor.
+
+Trois seams, du plus probant au moins probant.
+
+## Seam A — l'app d'exemple, sur device physique
+
+Le seul seam capable de prouver quoi que ce soit du mécanisme. L'app d'exemple exerce les garanties
+**par la seule API publique** du package, jamais par un chemin interne.
+
+```sh
+npm install
+cd example
+npm run ios          # expo run:ios --device
+```
+
+- **Device physique obligatoire.** `isPictureInPictureSupported()` est faux en simulateur et le PiP
+  n'y fonctionne pas du tout. Une course lancée en simulateur ne mesure rien.
+- **La suite tourne en Debug**, parce que **l'assertion Fabric est l'oracle** : en Debug une
+  violation de reparentage plante avec un message qui nomme les deux vues, en Release elle vide la
+  fenêtre en silence. Un build Release qui « passe » ne prouve donc rien.
+- **Canal de mesure : la trace fichier sur le device**, pas les logs Metro ni un flux réseau.
+
+## Seam B — `tsc --strict` sur la surface publique
+
+```sh
+npm run typecheck
+```
+
+[`packages/expo-picture-in-picture/type-tests/surface.tsx`](packages/expo-picture-in-picture/type-tests/surface.tsx)
+monte l'hôte avec toutes ses props, lit l'état et référence l'armement et le désarmement. Chaque
+valeur y est annotée du type attendu, donc un élargissement de la surface casse le build autant
+qu'un rétrécissement. Ce fichier ne s'exécute jamais.
+
+## Seam C — Jest, module natif mocké
+
+```sh
+npm test
+```
+
+Couvre ce qui est réellement du JS et rien d'autre : la dérivation d'`unavailabilityReason`, le nom
+sous lequel le module natif est demandé, et le fait que le config plugin rende la config de l'app
+hôte inchangée.
+
+> **Ce seam ne couvre aucune des cinq garanties de mécanisme.** Il ne prouve rien de la garde de
+> démontage en particulier : sa correction est un problème d'ordonnancement contre
+> `commitMutationEffects`, avec une marge relevée de 5 à 7 ms, qu'aucun mock ne reproduit.
+> **Un vert ici pendant un rouge sur le seam A signifie que le seam A a raison.**
+
+## Le harnais de trace device
+
+Le canal de mesure du seam A. **Un fichier écrit dans le conteneur de l'app, jamais un flux
+réseau** : il survit à la perte du Wi-Fi et à une app bloquée. Marqueurs JS et natifs dans le même
+fichier, sur la même horloge, dépouillés hors ligne.
+
+### Une course
+
+1. Lancer l'app sur device, en **Debug**.
+2. `1 · préparer la trace` — ouvre le fichier, le vide, démarre les trois instruments. Le chemin
+   s'affiche sous les commandes.
+3. `2 · démarrer la course`.
+4. Exercer ce que la course doit mesurer — passer en arrière-plan, verrouiller, revenir. **Les
+   commandes ne doivent jamais déplacer l'ancre** : elle est posée hors de toute vue défilante,
+   pour que ce geste-là reste impossible.
+5. `3 · terminer la course`.
+6. Tirer et dépouiller :
+
+   ```sh
+   tools/pull-trace.sh                 # PIP_DEVICE=<id> si plusieurs devices sont connectés
+   node tools/analyse-trace.js traces/trace-<suffixe>.log
+   ```
+
+Le dépouillement rend un **verdict** avant de rendre des chiffres : ce qui a été perdu, ce qui
+s'est tu, et lequel des trois instruments s'est tu.
+
+### Trois instruments indépendants, et pourquoi
+
+| marqueur | vit sur | ce que son silence prouve |
+|---|---|---|
+| `s/n=…` | une queue dédiée | rien à lui seul — voir ci-dessous |
+| `tick/…` | le run loop principal | le thread principal est bloqué |
+| `jstick/…` | le thread JS | le thread JS est bloqué |
+
+**Un instrument ne contamine pas sa propre mesure.** Un échantillonneur posé sur le run loop
+principal a été affamé par la saturation qu'il devait mesurer et s'est tu **en laissant une trace
+d'apparence normale** — un faux négatif parfait. C'est pour cela qu'il vit sur sa propre queue, et
+que le dépouillement recoupe les trois : l'échantillonneur muet pendant que les deux autres
+tiennent est signalé comme `INSTRUMENT AFFAMÉ`, et la mesure de cette fenêtre ne vaut rien.
+
+### Ce que le dépouillement ne peut pas trancher
+
+**Toute mesure est bornée au domaine de validité de son canal.** Une trace qui s'arrête sans
+marqueur de fin ne distingue pas une app tuée d'une app bloquée d'un fichier tiré en cours de
+course. L'outil le dit au lieu de conclure. En revanche la perte du réseau **n'a aucun effet** sur
+ce canal — c'était le mode d'échec du beacon HTTP du prototype, qui s'arrêtait net et imitait
+parfaitement un blocage.
+
+### Dette connue — la pente mémoire, **non réparée**
+
+Le harnais du prototype fuyait **~0,9 MB/min au repos, au premier plan, fenêtre fermée**, cause non
+identifiée. État ici :
+
+- Le suspect principal a disparu par construction : le prototype ouvrait une `URLSession.dataTask`
+  par ligne de trace (onze mille sur une heure de course) et ce harnais n'a **aucun canal réseau**.
+- **Rien n'a été mesuré.** La pente n'a pas été reprise sur ce harnais, sur aucun device.
+
+> **Toute mesure mémoire faite avec ce harnais est nulle et non avenue tant que la pente n'a pas
+> été relevée à vide.** La marche à suivre : une course sans rien exercer, dix minutes au premier
+> plan, puis lire `pente … MB/min` dans la section `régime` du dépouillement. Une pente non nulle
+> est celle de la sonde et doit être soustraite — ou la sonde réparée — avant d'attribuer quoi que
+> ce soit au PiP.
+
+## Pièges d'intégration, payés sur le prototype
+
+- **Ajouter un module local ne relance pas `pod install`.** Aucune dépendance du `package.json` ne
+  bouge, donc l'autolinking ne voit jamais le module : **le build réussit** et l'app lève
+  `Cannot find native module` à l'exécution. Le piège coûte cher précisément parce qu'il ne produit
+  aucune erreur de compilation. Après toute modification de `expo-module.config.json`, du podspec
+  ou de l'arborescence du package, relancer :
+
+  ```sh
+  cd example && ../node_modules/.bin/expo prebuild --platform ios --clean
+  ```
+
+  Puis vérifier que le module est réellement lié, avant de lancer quoi que ce soit sur device :
+
+  ```sh
+  grep ExpoPictureInPictureModule example/ios/**/ExpoModulesProvider.swift
+  ```
+
+- **Ajouter un fichier Swift au package exige un `pod install`**, pour la même raison : le podspec
+  glob les sources au moment de l'installation, pas à la compilation. Celui-ci échoue bruyamment
+  (`cannot find 'X' in scope`) plutôt que silencieusement — mais l'erreur désigne le code appelant
+  et non la cause, et on cherche longtemps au mauvais endroit.
+
+  ```sh
+  cd example/ios && pod install
+  ```
+
+- **`AVPictureInPictureControllerContentSource` s'importe en Swift sous
+  `AVPictureInPictureController.ContentSource`.** La transposition littérale depuis l'Obj-C ne
+  compile pas.
+
+- **Xcode place le code applicatif dans `<app>.debug.dylib`**, pas dans l'exécutable principal.
+  Chercher un symbole avec `nm` sur le binaire principal donne un faux négatif.
+
+- **`npx expo` échoue dans ce workspace** (`Missing script: "expo"`) : npm interprète `expo` comme
+  un script du workspace. Appeler `../node_modules/.bin/expo` directement.
+
+## Ce que la lib n'ajoute pas à l'app hôte
+
+Vérifié sur le projet natif généré, pas déduit : `UIBackgroundModes` est **absent** de l'`Info.plist`
+et le fichier d'entitlements est un dictionnaire vide. Le config plugin est publié vide de contenu
+natif, et [un test](packages/expo-picture-in-picture/__tests__/app.plugin.test.js) échoue s'il se
+met à écrire quoi que ce soit.
+
+## Plancher
+
+Expo SDK 57 / RN 0.86 / iOS 16.4, plateforme Apple uniquement, New Architecture uniquement — RN
+l'impose lui-même depuis 0.82. **Aucun chemin Paper.**

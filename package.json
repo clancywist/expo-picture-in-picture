@@ -1,0 +1,23 @@
+{
+  "name": "expo-picture-in-picture-workspace",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "example"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "jest",
+    "trace:pull": "tools/pull-trace.sh",
+    "trace:read": "node tools/analyse-trace.js"
+  },
+  "devDependencies": {
+    "@babel/preset-env": "^7.26.0",
+    "@babel/preset-react": "^7.26.0",
+    "@babel/preset-typescript": "^7.26.0",
+    "@types/jest": "^29.5.14",
+    "babel-jest": "^29.7.0",
+    "jest": "^29.7.0",
+    "typescript": "~6.0.3"
+  }
+}

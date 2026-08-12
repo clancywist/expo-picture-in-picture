@@ -1,0 +1,404 @@
+// Dépouillement hors ligne d'une trace tirée du device. Le fichier fait foi : ce module ne parle
+// jamais au device, ne suppose aucun réseau, et rend un verdict avant de rendre des chiffres.
+//
+// Les quatre règles de harnais sont inscrites ici, pas seulement dans la doc :
+//
+//  1. Un instrument ne contamine pas sa propre mesure. Trois instruments indépendants écrivent
+//     dans le même fichier — l'échantillonneur sur sa queue dédiée, le tick natif sur le run loop
+//     principal, le tick JS sur le thread JS. Un silence se lit par recoupement : l'échantillonneur
+//     seul muet pendant que les deux autres tiennent est un instrument affamé, et sa mesure de
+//     cette fenêtre ne vaut rien. Sans ce recoupement il laisse une trace d'apparence normale.
+//  2. Le geste de l'opérateur ne change pas la variable mesurée. La géométrie de l'ancre est
+//     relevée à chaque échantillon et tout changement pendant une course est signalé.
+//  3. Aucune séquence à étapes pilotée par un `setTimeout` JS. Seuls les appuis comptent comme
+//     étapes : un pas qui n'a pas été tapé n'apparaît pas dans la chronologie de la course.
+//  4. Toute mesure est bornée au domaine de validité de son canal. Ce canal est un fichier local :
+//     la perte du réseau ne l'affecte pas, mais une trace qui s'arrête sans marqueur de fin ne
+//     distingue pas une app tuée d'une app bloquée, et le rapport le dit au lieu de conclure.
+
+const LINE = /^(\d+) (\d{2}:\d{2}:\d{2}\.\d{3}) +([\d.]+) ([nj]) (.*)$/;
+
+// Les trois instruments tournent à 1 Hz. Deux périodes manquées est le premier signal qui ne
+// s'explique pas par l'ordonnancement.
+const SILENCE_SECONDS = 2.5;
+
+// Une seconde de dérive s'accumule en horlogerie ordinaire ; une minute est une veille.
+const DRIFT_SECONDS = 2;
+
+const INSTRUMENTS = {
+  s: { label: 'échantillonneur (queue dédiée)', match: /^s\/n=(\d+)\// },
+  tick: { label: 'tick natif (run loop principal)', match: /^tick\/(\d+)$/ },
+  jstick: { label: 'tick JS (thread JS)', match: /^jstick\/(\d+)$/ },
+};
+
+const SILENCE_LABELS = {
+  'jstick,s,tick': 'processus suspendu, ou app tuée — aucun instrument n’a écrit',
+  s: 'INSTRUMENT AFFAMÉ — l’échantillonneur s’est tu pendant que les deux autres tenaient ; la mesure de cette fenêtre n’est pas fiable',
+  'jstick,tick': 'app bloquée — thread principal et thread JS muets, l’échantillonneur a tenu',
+  tick: 'thread principal bloqué',
+  jstick: 'thread JS bloqué',
+};
+
+const ANCHOR_FIELDS = ['awin', 'avis', 'ahid', 'aw', 'ah'];
+
+function parseTrace(text) {
+  const events = [];
+  let malformed = 0;
+
+  for (const raw of text.split('\n')) {
+    if (!raw.trim()) continue;
+    const match = LINE.exec(raw);
+    if (!match) {
+      malformed++;
+      continue;
+    }
+    events.push({
+      seq: Number(match[1]),
+      wall: match[2],
+      mono: Number(match[3]),
+      origin: match[4],
+      msg: match[5],
+    });
+  }
+
+  return { events, malformed };
+}
+
+function fields(msg) {
+  const out = {};
+  for (const pair of msg.split('/')) {
+    const at = pair.indexOf('=');
+    if (at < 0) continue;
+    const value = pair.slice(at + 1);
+    out[pair.slice(0, at)] = Number.isNaN(Number(value)) ? value : Number(value);
+  }
+  return out;
+}
+
+function wallSeconds(wall) {
+  const [hh, mm, ss] = wall.split(':');
+  return Number(hh) * 3600 + Number(mm) * 60 + Number(ss);
+}
+
+function sequenceHoles(events) {
+  const holes = [];
+  for (let i = 1; i < events.length; i++) {
+    const missing = events[i].seq - events[i - 1].seq - 1;
+    if (missing > 0) holes.push({ after: events[i - 1].seq, missing });
+  }
+  return holes;
+}
+
+function instrumentSeries(events, matcher) {
+  const series = [];
+  for (const event of events) {
+    const match = matcher.exec(event.msg);
+    if (match) series.push({ n: Number(match[1]), mono: event.mono, wall: event.wall });
+  }
+  return series;
+}
+
+function skippedNumbers(series) {
+  const skipped = [];
+  for (let i = 1; i < series.length; i++) {
+    for (let n = series[i - 1].n + 1; n < series[i].n; n++) skipped.push(n);
+  }
+  return skipped;
+}
+
+function gaps(series) {
+  const found = [];
+  for (let i = 1; i < series.length; i++) {
+    const seconds = series[i].mono - series[i - 1].mono;
+    if (seconds > SILENCE_SECONDS) {
+      found.push({ from: series[i - 1].mono, to: series[i].mono, fromWall: series[i - 1].wall, toWall: series[i].wall });
+    }
+  }
+  return found;
+}
+
+// Fusionne les trous de tous les instruments en fenêtres de silence, chacune étiquetée par
+// l'ensemble exact des instruments muets. C'est le recoupement qui démasque un instrument affamé.
+function silenceWindows(instruments) {
+  const all = [];
+  for (const [name, data] of Object.entries(instruments)) {
+    for (const gap of data.gaps) all.push({ ...gap, name });
+  }
+  all.sort((a, b) => a.from - b.from);
+
+  const windows = [];
+  for (const gap of all) {
+    const last = windows[windows.length - 1];
+    if (last && gap.from < last.to) {
+      if (gap.to > last.to) {
+        last.to = gap.to;
+        last.toWall = gap.toWall;
+      }
+      last.names.add(gap.name);
+      continue;
+    }
+    windows.push({ from: gap.from, to: gap.to, fromWall: gap.fromWall, toWall: gap.toWall, names: new Set([gap.name]) });
+  }
+
+  return windows.map((window) => {
+    const names = [...window.names].sort();
+    return {
+      from: window.from,
+      to: window.to,
+      fromWall: window.fromWall,
+      toWall: window.toWall,
+      seconds: window.to - window.from,
+      instruments: names,
+      label: SILENCE_LABELS[names.join(',')] ?? `silence de : ${names.join(', ')}`,
+    };
+  });
+}
+
+function runSegments(events) {
+  const runs = [];
+  for (const event of events) {
+    const start = /^run\/start\/(.*)$/.exec(event.msg);
+    if (start) {
+      runs.push({ label: start[1], from: event.mono, to: Infinity, ended: false });
+      continue;
+    }
+    if (/^run\/end/.test(event.msg) && runs.length) {
+      const current = runs[runs.length - 1];
+      current.to = event.mono;
+      current.ended = true;
+    }
+  }
+  for (let i = 0; i < runs.length - 1; i++) {
+    if (!runs[i].ended) runs[i].to = runs[i + 1].from;
+  }
+  return runs;
+}
+
+// Règle 2 : les commandes de course ne doivent jamais déplacer l'ancre. Un changement de sa
+// géométrie pendant une course invalide la course, il ne s'annote pas en note de bas de page.
+function anchorChanges(samples, runs) {
+  const changes = [];
+  const inRun = (mono) => runs.some((run) => mono >= run.from && mono <= run.to);
+
+  let previous = null;
+  for (const sample of samples) {
+    if (!inRun(sample.mono)) {
+      previous = null;
+      continue;
+    }
+    if (previous) {
+      for (const field of ANCHOR_FIELDS) {
+        if (sample.data[field] !== previous.data[field]) {
+          changes.push({
+            field,
+            from: previous.data[field],
+            to: sample.data[field],
+            wall: sample.wall,
+            mono: sample.mono,
+          });
+        }
+      }
+    }
+    previous = sample;
+  }
+  return changes;
+}
+
+function slopePerMinute(points, key) {
+  if (points.length < 10) return null;
+  const n = points.length;
+  const mx = points.reduce((a, p) => a + p.mono, 0) / n;
+  const my = points.reduce((a, p) => a + p.data[key], 0) / n;
+  const cov = points.reduce((a, p) => a + (p.mono - mx) * (p.data[key] - my), 0);
+  const varx = points.reduce((a, p) => a + (p.mono - mx) ** 2, 0);
+  return varx === 0 ? null : (cov / varx) * 60;
+}
+
+function regime(run, samples) {
+  const group = samples.filter((s) => s.mono >= run.from && s.mono <= run.to);
+  if (group.length < 2) return { label: run.label, samples: group.length };
+
+  const span = group[group.length - 1].mono - group[0].mono;
+  const cpu = group[group.length - 1].data.cpuTotal - group[0].data.cpuTotal;
+  const fps = group.map((s) => s.data.fps).sort((a, b) => a - b);
+  const mem = group.map((s) => s.data.mem);
+
+  return {
+    label: run.label,
+    samples: group.length,
+    seconds: span,
+    fpsMedian: fps[Math.floor(fps.length / 2)],
+    fpsMin: fps[0],
+    cpuPercent: span > 0 ? (cpu / span) * 100 : null,
+    memoryFrom: mem[0],
+    memoryTo: mem[mem.length - 1],
+    memorySlopePerMinute: slopePerMinute(group, 'mem'),
+  };
+}
+
+function analyse(text) {
+  const { events, malformed } = parseTrace(text);
+  if (!events.length) {
+    throw new Error('trace vide ou illisible : aucune ligne au format attendu');
+  }
+
+  const first = events[0];
+  const last = events[events.length - 1];
+  const monoSeconds = last.mono - first.mono;
+  let wallDelta = wallSeconds(last.wall) - wallSeconds(first.wall);
+  if (wallDelta < 0) wallDelta += 86_400;
+  const drift = wallDelta - monoSeconds;
+
+  const instruments = {};
+  for (const [name, spec] of Object.entries(INSTRUMENTS)) {
+    const series = instrumentSeries(events, spec.match);
+    instruments[name] = {
+      label: spec.label,
+      observed: series.length,
+      first: series.length ? series[0].n : null,
+      last: series.length ? series[series.length - 1].n : null,
+      skipped: skippedNumbers(series),
+      gaps: gaps(series),
+    };
+  }
+
+  const samples = events
+    .filter((event) => event.msg.startsWith('s/'))
+    .map((event) => ({ ...event, data: fields(event.msg) }));
+
+  const runs = runSegments(events);
+  const closedByRun = runs.length > 0 && runs[runs.length - 1].ended;
+  const closedByTrace = /^trace\/close/.test(last.msg);
+
+  return {
+    file: { lines: events.length, malformed, sequenceHoles: sequenceHoles(events) },
+    header: events.find((event) => event.msg.startsWith('trace/open'))?.msg ?? null,
+    span: {
+      firstWall: first.wall,
+      lastWall: last.wall,
+      monoSeconds,
+      wallSeconds: wallDelta,
+      drift,
+      sleptDetail:
+        drift > DRIFT_SECONDS
+          ? `la montre a avancé de ${drift.toFixed(0)} s de plus que l’horloge monotone : ` +
+            'le device a été mis en veille, ou le processus suspendu, pendant cet écart'
+          : null,
+    },
+    closed: {
+      ok: closedByRun || closedByTrace,
+      detail:
+        closedByRun || closedByTrace
+          ? `dernière ligne : ${last.msg}`
+          : 'la trace s’arrête sans marqueur de fin — app tuée, app bloquée, ou fichier tiré ' +
+            'pendant la course : ces trois cas ne se distinguent pas ici',
+    },
+    runs,
+    instruments,
+    silences: silenceWindows(instruments),
+    anchor: {
+      observed: samples.filter((s) => s.data.awin !== undefined).length,
+      changes: anchorChanges(
+        samples.filter((s) => s.data.awin !== undefined),
+        runs
+      ),
+    },
+    steps: events
+      .map((event) => ({ event, match: /^tap\/(\d+)\/(.*)$/.exec(event.msg) }))
+      .filter(({ match }) => match)
+      .map(({ event, match }) => ({
+        wall: event.wall,
+        mono: event.mono,
+        n: Number(match[1]),
+        name: match[2],
+      })),
+    regimes: runs.map((run) => regime(run, samples)),
+  };
+}
+
+function formatReport(report) {
+  const out = [];
+  const ok = (yes) => (yes ? '✓' : '✗');
+  const num = (value, digits = 1) => (value === null || value === undefined ? '—' : value.toFixed(digits));
+
+  out.push('=== course ===');
+  out.push('  canal        fichier local sur le device — la perte du réseau ne l’affecte pas');
+  if (report.header) out.push(`  ouverture    ${report.header.replace('trace/open/', '')}`);
+  out.push(`  montre       ${report.span.firstWall} → ${report.span.lastWall}`);
+  out.push(
+    `  durée        ${num(report.span.monoSeconds, 0)} s monotones, ` +
+      `${num(report.span.wallSeconds, 0)} s de montre`
+  );
+  out.push(`  lignes       ${report.file.lines}${report.file.malformed ? ` (+${report.file.malformed} illisibles)` : ''}`);
+  for (const run of report.runs) {
+    out.push(`  course       « ${run.label} » ${num(run.from, 0)} → ${num(run.to, 0)} s${run.ended ? '' : ' (jamais close)'}`);
+  }
+
+  out.push('');
+  out.push('=== verdict ===');
+  out.push(`  ${ok(report.closed.ok)} ${report.closed.detail}`);
+  out.push(
+    `  ${ok(report.file.sequenceHoles.length === 0)} ` +
+      (report.file.sequenceHoles.length
+        ? `${report.file.sequenceHoles.length} trou(s) dans les numéros de ligne — des écritures ont été perdues`
+        : 'aucune ligne perdue : les numéros de ligne se suivent')
+  );
+  if (report.span.sleptDetail) out.push(`  ! ${report.span.sleptDetail}`);
+
+  for (const [name, data] of Object.entries(report.instruments)) {
+    if (!data.observed) {
+      out.push(`  ✗ ${name} — ${data.label} : aucun relevé, instrument absent de la trace`);
+      continue;
+    }
+    out.push(
+      `  ${ok(data.skipped.length === 0)} ${name} — ${data.label} : ${data.observed} relevés, ` +
+        `${data.first} → ${data.last}` +
+        (data.skipped.length ? `, ${data.skipped.length} numéro(s) sauté(s) : ${data.skipped.slice(0, 12).join(', ')}` : ', aucun numéro sauté')
+    );
+  }
+
+  if (!report.silences.length) {
+    out.push('  ✓ aucun silence : les trois instruments ont écrit sans interruption');
+  }
+  for (const silence of report.silences) {
+    out.push(`  ✗ ${silence.fromWall} → ${silence.toWall} (${num(silence.seconds, 0)} s) — ${silence.label}`);
+  }
+
+  if (!report.anchor.observed) {
+    out.push('  ! ancre jamais relevée : aucun hôte monté, ou trace antérieure au relevé d’ancre');
+  } else if (!report.anchor.changes.length) {
+    out.push('  ✓ l’ancre n’a pas bougé pendant les courses');
+  } else {
+    for (const change of report.anchor.changes) {
+      out.push(
+        `  ✗ ${change.wall} l’ancre a changé pendant une course : ${change.field} ` +
+          `${change.from} → ${change.to} — la course a mesuré autre chose que ce qu’elle croyait`
+      );
+    }
+  }
+
+  out.push('');
+  out.push('=== étapes (appuis) ===');
+  if (!report.steps.length) out.push('  aucun appui — la course n’a pas été pilotée depuis l’app');
+  for (const step of report.steps) out.push(`  ${step.wall}  ${step.n}. ${step.name}`);
+
+  out.push('');
+  out.push('=== régime ===');
+  for (const run of report.regimes) {
+    if (!run.seconds) {
+      out.push(`  « ${run.label} » — ${run.samples} échantillon(s), trop peu pour un régime`);
+      continue;
+    }
+    out.push(
+      `  « ${run.label} » ${run.samples} échantillons sur ${num(run.seconds, 0)} s\n` +
+        `      images     médiane ${num(run.fpsMedian)}/s, min ${num(run.fpsMin)}/s\n` +
+        `      CPU        ${num(run.cpuPercent)} % moyen\n` +
+        `      mémoire    ${num(run.memoryFrom)} → ${num(run.memoryTo)} MB, ` +
+        `pente ${num(run.memorySlopePerMinute, 2)} MB/min`
+    );
+  }
+
+  return out.join('\n');
+}
+
+module.exports = { analyse, formatReport, parseTrace, SILENCE_SECONDS };
