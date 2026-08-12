@@ -37,7 +37,10 @@ jest.mock('react', () => ({
   useEffect: () => {},
 }));
 
+// L'hôte unique se compte dans un module, pas dans un contexte : sans magasin neuf, un test qui
+// monte un hôte laisserait le suivant croire qu'un second est en train de monter.
 beforeEach(() => {
+  jest.resetModules();
   mockLayoutEffects.length = 0;
   mockPrepareUnmount.mockReset();
   mockPipState.mockReset().mockReturnValue({ isSupported: true, isPossible: true, isActive: false });
@@ -68,8 +71,22 @@ function renderPlaceholder(host: ReactElement): ReactElement | null {
   return (element.type as (props: unknown) => ReactElement | null)(element.props);
 }
 
-function runLayoutEffects(): (() => void)[] {
-  return mockLayoutEffects.map(({ effect }) => effect()).filter((cleanup) => cleanup !== undefined);
+function runLayoutEffects(from = 0): (() => void)[] {
+  return mockLayoutEffects
+    .slice(from)
+    .map(({ effect }) => effect())
+    .filter((cleanup) => cleanup !== undefined);
+}
+
+/** Les autres cas n'ont besoin que de ce que l'hôte rend ; ceux-ci portent sur le montage lui-même. */
+async function mountHost(): Promise<() => void> {
+  const posed = mockLayoutEffects.length;
+  await render({});
+  const cleanups = runLayoutEffects(posed);
+
+  return () => {
+    for (const cleanup of cleanups) cleanup();
+  };
 }
 
 describe('hôte de projection', () => {
@@ -109,6 +126,73 @@ describe('hôte de projection', () => {
     const element = await render({});
 
     expect(() => element.props.onStop({ nativeEvent: {} })).not.toThrow();
+  });
+});
+
+describe('échec d’ouverture de la fenêtre', () => {
+  it('livre l’échec à l’app en Error, et non en événement natif', async () => {
+    const onStartFailed = jest.fn();
+
+    (await render({ onStartFailed })).props.onStartFailed({
+      nativeEvent: { message: 'PiP indisponible' },
+    });
+
+    expect(onStartFailed).toHaveBeenCalledWith(expect.any(Error));
+    expect(onStartFailed.mock.calls[0][0].message).toBe('PiP indisponible');
+  });
+
+  it('encaisse l’échec quand l’app n’écoute pas', async () => {
+    const element = await render({});
+
+    expect(() =>
+      element.props.onStartFailed({ nativeEvent: { message: 'PiP indisponible' } })
+    ).not.toThrow();
+  });
+});
+
+describe('hôte unique', () => {
+  it('refuse un second hôte en nommant la cause et le correctif', async () => {
+    await mountHost();
+
+    await expect(mountHost()).rejects.toThrow(
+      /un seul hôte <PictureInPicture>[\s\S]*n’en garder qu’un/i
+    );
+  });
+
+  // Changer de route, se déconnecter, recharger à chaud : l'hôte s'en va et revient, et ce
+  // remontage-là n'est pas un second hôte. Le refus qui suit est ce qui distingue un compte juste
+  // d'un compte qui aurait simplement cessé de compter.
+  it('laisse remonter un hôte après le démontage du premier', async () => {
+    const unmount = await mountHost();
+    unmount();
+
+    await mountHost();
+
+    await expect(mountHost()).rejects.toThrow();
+  });
+});
+
+// L'ancre a quitté l'arbre des vues pendant qu'iOS ouvrait la fenêtre : celle-ci restera vide. Rien
+// n'attend cette nouvelle côté app — aucune promesse n'est en cours — donc elle est relancée hors
+// bande, où plus rien ne peut l'avaler : LogBox en dev, échec fatal en prod.
+describe('erreur de développeur signalée par le natif', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('relance le message hors de la pile de l’app', async () => {
+    const element = await render({});
+
+    element.props.onDeveloperError({ nativeEvent: { message: 'hôte détaché' } });
+
+    expect(() => jest.runAllTimers()).toThrow('hôte détaché');
+  });
+
+  it('ne le fait pas remonter dans l’appelant natif, qui n’en ferait rien', async () => {
+    const element = await render({});
+
+    expect(() =>
+      element.props.onDeveloperError({ nativeEvent: { message: 'hôte détaché' } })
+    ).not.toThrow();
   });
 });
 
@@ -286,6 +370,9 @@ describe('garde de démontage', () => {
   it('pose la garde une fois pour toutes, et non à chaque rendu', async () => {
     await render({ autoEnter: true, onStart: jest.fn() });
 
-    expect(mockLayoutEffects).toEqual([{ effect: expect.any(Function), deps: [] }]);
+    expect(mockLayoutEffects).toEqual([
+      { effect: expect.any(Function), deps: [] },
+      { effect: expect.any(Function), deps: [] },
+    ]);
   });
 });

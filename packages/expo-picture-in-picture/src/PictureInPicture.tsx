@@ -9,12 +9,16 @@ import { usePictureInPicture } from './usePictureInPicture';
 
 type NativeEventHandler = (event: { nativeEvent: Record<string, never> }) => void;
 
+type NativeMessageHandler = (event: { nativeEvent: { message: string } }) => void;
+
 type NativeViewProps = Pick<PictureInPictureProps, 'children' | 'style'> & {
   autoEnter: boolean;
   windowAspectRatio?: number;
   onStart: NativeEventHandler;
   onStop: NativeEventHandler;
+  onStartFailed: NativeMessageHandler;
   onRestoreRequested: NativeEventHandler;
+  onDeveloperError: NativeMessageHandler;
 };
 
 /**
@@ -65,6 +69,51 @@ function useRunawayAnimationFrameWarning(): void {
   useEffect(() => (__DEV__ ? watchRunawayAnimationFrames() : undefined), []);
 }
 
+let mountedHosts = 0;
+
+/**
+ * **Un seul hôte par app**, dont l'app change le contenu. En monter deux est une erreur de
+ * développeur : les deux armeraient la même projection — il n'y a qu'un mécanisme natif dessous —
+ * sur deux ancres différentes, et laquelle part dans la fenêtre ne serait plus une question que la
+ * lib puisse trancher. Elle refuse le second plutôt que d'en désigner un.
+ *
+ * Le compte se tient à l'effet et non au rendu : un rendu peut être jeté puis refait, et compter là
+ * ferait crier la lib sur un hôte qui n'a jamais été monté.
+ *
+ * **La garde est côté JS, et sa limite est là** : le natif, lui, s'ancre au dernier hôte passé en
+ * layout, sans rien refuser. Une app qui rattrape cette erreur — une frontière d'erreur React — se
+ * retrouve donc avec ses deux hôtes et l'ambiguïté que la règle refuse, sans bruit cette fois.
+ */
+function useSingleHost(): void {
+  useLayoutEffect(() => {
+    if (mountedHosts > 0) {
+      throw new Error(
+        'expo-picture-in-picture : deux hôtes <PictureInPicture> sont montés en même temps, alors ' +
+          'qu’il n’y a qu’un seul hôte <PictureInPicture> par app. N’en garder qu’un, monté ' +
+          'au-dessus de la navigation, et lui passer pour enfants le contenu à projeter — c’est ce ' +
+          'contenu qui change, pas l’hôte.'
+      );
+    }
+
+    mountedHosts += 1;
+    return () => {
+      mountedHosts -= 1;
+    };
+  }, []);
+}
+
+/**
+ * Les erreurs de développeur que seul le natif voit ne rejettent aucune promesse : le délégué
+ * d'AVKit d'où elles sortent n'est sur le chemin d'aucun appel de l'app. Les relancer hors bande est
+ * ce qui leur rend le bruit dû à leur famille — LogBox en dev, échec fatal en prod — là où un
+ * `console.error` se noierait et où une exception rendue au natif ne serait lue par personne.
+ */
+function reportDeveloperError(message: string): void {
+  setTimeout(() => {
+    throw new Error(message);
+  });
+}
+
 const NativeView: ComponentType<NativeViewProps> =
   requireNativeViewManager<NativeViewProps>('ExpoPictureInPicture');
 
@@ -99,10 +148,17 @@ function Placeholder({ children }: { children: ReactNode }) {
  * désarmer est l'acte de l'app elle-même. Suivre l'état de la projection en comptant les événements
  * laisse donc une app en retard d'un désarmement — cet état se lit, il ne se compte pas.
  *
+ * **Un seul hôte par app, dont l'app change le contenu** : en monter un second lève sur-le-champ.
  * L'hôte doit rester monté et occuper un rectangle non nul dans les bounds de sa fenêtre. La
  * condition est géométrique : il peut être d'opacité nulle ou recouvert par un écran opaque. Une
  * fenêtre déjà ouverte, elle, survit à la disparition de son ancre : naviguer ailleurs pendant la
  * projection ne la ferme pas.
+ *
+ * **`onStartFailed` dit qu'AVKit a tenté d'ouvrir et échoué — et sa limite est entière** : quand
+ * c'est l'ancre qui disqualifie, iOS n'ouvre rien **et ne signale rien**, donc il ne se déclenche
+ * pas. Sur ce chemin-là, c'est {@link usePictureInPicture} qui porte l'information, et lui seul. Il
+ * ne dit rien non plus des conditions d'environnement, qui n'ouvrent pas de fenêtre sans être des
+ * échecs : device incapable, autre PiP déjà actif sur le système.
  *
  * **`onRestoreRequested` n'est pas un bouton de la fenêtre — la fenêtre entière est ce bouton.**
  * Il se lit *l'utilisateur a tapé la fenêtre pour revenir dans l'app ; range ton UI*. La vue, elle,
@@ -136,8 +192,10 @@ function PictureInPictureHost({
   placeholder,
   onStart,
   onStop,
+  onStartFailed,
   onRestoreRequested,
 }: PictureInPictureProps) {
+  useSingleHost();
   useUnmountGuard();
   useRunawayAnimationFrameWarning();
 
@@ -148,7 +206,9 @@ function PictureInPictureHost({
         windowAspectRatio={aspectRatio}
         onStart={() => onStart?.()}
         onStop={() => onStop?.()}
+        onStartFailed={({ nativeEvent }) => onStartFailed?.(new Error(nativeEvent.message))}
         onRestoreRequested={() => respondToRestoreRequest(onRestoreRequested)}
+        onDeveloperError={({ nativeEvent }) => reportDeveloperError(nativeEvent.message)}
         style={styles.slot}>
         {children}
       </NativeView>

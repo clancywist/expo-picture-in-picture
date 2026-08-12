@@ -54,6 +54,10 @@ remplacement qui se superpose à l'emplacement libéré et s'en va à la fermetu
 frontière — l'armement impératif descend au natif, `aspectRatio` y arrive sous le nom que le Swift
 lit —, et le fait que le config plugin rende la config de l'app hôte inchangée.
 
+**Les erreurs de développeur que le JS porte y sont vérifiées sur ce qu'elles nomment** — module
+natif introuvable, second hôte monté — parce qu'un message qui ne donne pas le correctif est le
+défaut lui-même. Le refus du second hôte est couvert ici et nulle part ailleurs.
+
 > **Ce seam ne couvre aucune des cinq garanties de mécanisme.** De la garde de démontage il ne
 > verrouille que le *choix* du hook — `useLayoutEffect`, sans dépendances — et non sa correction :
 > celle-ci est un problème d'ordonnancement contre `commitMutationEffects`, avec une marge relevée
@@ -311,6 +315,69 @@ qu'avant (`isPossible` faux), mais parce qu'aucun contrôleur n'existe, pas parc
 
 Et la réserve à ne pas perdre : **`isPossible` ne suit l'ancre qu'à l'état inactif.** Fenêtre
 ouverte, il reste vrai alors que l'ancre a disparu — la fenêtre y survit.
+
+### La course des régimes d'échec — le journal, pas le dépouillement
+
+**Ce qui se juge ici est un message**, lu dans le journal de l'app d'exemple : nomme-t-il la cause
+*et* le correctif ? Le dépouillement n'en dit rien, et les deux familles ne se jugent pas au même
+endroit — l'erreur de développeur doit **rejeter bruyamment**, la condition d'environnement ne doit
+**jamais** lever et se lire dans l'état.
+
+Course : lancer l'app, taper `9 · armer sans hôte` — l'hôte se démonte, `PictureInPicture.start()`
+part depuis un effet, une fois la transaction de démontage passée, et l'hôte revient.
+
+- Le journal porte le message de la lib, sous le préfixe qu'Expo Modules ajoute à toute exception
+  native (`Call to function … has been rejected → Caused by:`). Ce qui se juge est ce qui suit ce
+  préfixe. `armement sans hôte : la promesse a tenu` est **l'échec de la course** : la lib a laissé
+  passer une erreur de développeur.
+- L'hôte revient, l'app reste intacte, et **le mécanisme n'a rien perdu** : ressortir ouvre la
+  fenêtre comme avant. Un armement refusé lève, il ne casse pas ce qui l'entoure.
+
+**Le second hôte se juge par un contre-test, à une ligne près** — la détection, elle, est couverte au
+seam C. Monter un second hôte dans [`App.tsx`](example/App.tsx) :
+
+```diff
+       )}
++      <PictureInPicture style={styles.slot}>
++        <View />
++      </PictureInPicture>
+```
+
+L'app doit lever **au montage**, avec le message nommant la règle et le correctif ; en Debug, LogBox
+le montre. Un second hôte qui monte sans bruit est la régression que ce contre-test existe pour
+attraper : les deux hôtes armeraient la même projection sur deux ancres différentes.
+
+**Le simulateur est la seule course qui ne demande pas de device**, et c'est la condition
+d'environnement la plus facile à vérifier : l'app doit afficher `supporté non` et
+`unsupported-device`, et `6 · dépingler` s'y désactive tout seul — l'app décide de ce qu'elle montre,
+la lib ne lui impose rien. **Un device incapable ne fait lever nulle part** : ni au montage, ni sur
+`6` réactivé à la main. Le rejet de `9` reste, lui, celui de l'hôte absent, et ne dit rien du
+simulateur.
+
+**Un autre PiP déjà actif sur le système** — il n'y en a qu'un pour tout l'OS. Ouvrir une vidéo en
+PiP dans une autre app, puis faire une course ordinaire : la fenêtre de l'exemple ne s'ouvre pas,
+`possible non`, et **aucune promesse ne rejette**. Ce que cette course ne peut pas trancher : si
+AVKit signale l'occupation par `failedToStart` — donc par `onStartFailed` — ou s'il se tait comme il
+le fait pour l'ancre disqualifiée. **Non observé**, ni ici ni sur le prototype.
+
+Ce que ces courses ne couvrent pas, et pourquoi :
+
+| régime | où il est tenu |
+|---|---|
+| Expo Go, module natif non lié | seam C pour le message ; la condition elle-même n'est exercée nulle part |
+| New Architecture désactivée | **rien à détecter côté lib** : RN refuse lui-même à `pod install` depuis 0.82 |
+| config plugin absent | **rien à détecter** : le plugin est vide, et c'est l'autolinking qui lie le module |
+| vue projetée sans superview | seam C pour la relance hors bande ; le chemin natif **n'est exercé nulle part** — voir plus bas |
+| `onStartFailed` | **jamais vu tirer**, sur aucune course : rien ne sait provoquer un échec d'AVKit |
+
+Sa limite est plus haut, avec celle de l'ancre : l'ouverture qu'iOS refuse **ne signale rien**, donc
+une course qui attendrait `onStartFailed` sur ce chemin attendrait pour toujours.
+
+**Aucune course n'est écrite pour l'ancre orpheline, et ce n'est pas un oubli** : il faudrait que
+l'hôte quitte l'arbre des vues entre le contrôle d'ancre d'iOS et `didStart`, une fenêtre de quelques
+millisecondes qu'aucun appui n'atteint — et le démontage qui l'y mettrait disqualifie justement
+l'ancre, donc rien ne s'ouvre. Écrire un protocole qu'on ne sait pas faire tirer donnerait un vert
+qui ne mesure rien. Le message, lui, se lit dans le code.
 
 ### Trois instruments indépendants, et pourquoi
 

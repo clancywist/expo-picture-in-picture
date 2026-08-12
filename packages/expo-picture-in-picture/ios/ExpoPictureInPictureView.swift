@@ -10,14 +10,20 @@ import UIKit
 /// enfants au lieu de la vue, bloque l'app au premier démontage en Debug et vide la fenêtre en
 /// silence en Release.
 public class ExpoPictureInPictureView: ExpoView {
-  /// **Ce n'est pas un suivi de montage** : posée à l'init, jamais reprise au démontage. Elle dit
-  /// « la dernière vue construite », ce qui suffit à viser l'hôte unique et ne suffira pas à
-  /// distinguer un hôte démonté d'un hôte pas encore mesuré — c'est le sujet du ticket 12.
+  /// **L'hôte monté**, et non « la dernière vue construite » : reprise dans les deux sens à chaque
+  /// mouvement de superview. Une vue démontée cesse d'être une cible d'armement, et c'est ce qui
+  /// permet à `start()` de lever au lieu de résoudre sur du vide. Une `weak` posée à l'init ne
+  /// suffisait pas : Fabric garde les vues démontées en vie dans son pool de recyclage, donc elle ne
+  /// retombait pas à `nil` au démontage.
   static weak var current: ExpoPictureInPictureView?
 
   let onStart = EventDispatcher()
   let onStop = EventDispatcher()
+  let onStartFailed = EventDispatcher()
   let onRestoreRequested = EventDispatcher()
+
+  /// Les erreurs de développeur que seul le natif voit, et que le JS relance hors bande.
+  let onDeveloperError = EventDispatcher()
 
   /// La prop ne fait que **poser l'intention**, qui vit dans la projection : `autoEnter`, `start()`
   /// et `stop()` désignent le même armement.
@@ -47,11 +53,6 @@ public class ExpoPictureInPictureView: ExpoView {
 
   weak var projectionHost: UIView?
 
-  public required init(appContext: AppContext? = nil) {
-    super.init(appContext: appContext)
-    ExpoPictureInPictureView.current = self
-  }
-
   public override func layoutSubviews() {
     // Yoga continue de poser le frame de cette vue depuis l'arbre d'origine. Tant qu'elle est
     // projetée, c'est l'hôte côté fenêtre qui a le dernier mot.
@@ -65,9 +66,25 @@ public class ExpoPictureInPictureView: ExpoView {
 
   /// Dit qui détient la vue à chaque mouvement — le seul instrument qui montre le mécanisme à
   /// l'œuvre, et l'oracle d'un démontage qui aurait atteint la vue encore projetée.
+  ///
+  /// C'est aussi le seul point que traversent les deux sens du montage, recyclage Fabric compris,
+  /// d'où le suivi de l'hôte tenu ici. Le test d'identité porte le remontage — le nouvel hôte
+  /// s'annonce avant que l'ancien ne parte, et l'ancien n'a alors rien à effacer.
+  ///
+  /// **Un déplacement finit toujours sur une superview non nulle**, projection comprise. Que UIKit
+  /// annonce ou non le retrait implicite avant l'insertion n'a donc pas à être tranché : le
+  /// mouvement entier tient dans un appel synchrone sur le thread principal, et l'armement, qui y
+  /// court aussi, ne peut pas s'intercaler pour lire un `nil` de passage.
   public override func willMove(toSuperview newSuperview: UIView?) {
     let name = { (view: UIView?) in view.map { String(describing: type(of: $0)) } ?? "nil" }
     PipTrace.shared.log("view/willMove/de=\(name(superview))/vers=\(name(newSuperview))")
+
+    if newSuperview != nil {
+      ExpoPictureInPictureView.current = self
+    } else if ExpoPictureInPictureView.current === self {
+      ExpoPictureInPictureView.current = nil
+    }
+
     super.willMove(toSuperview: newSuperview)
   }
 

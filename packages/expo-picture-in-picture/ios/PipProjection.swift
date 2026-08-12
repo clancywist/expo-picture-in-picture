@@ -266,6 +266,12 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     guard let host, let projectionHost else { return }
     guard let parent = host.superview else {
       PipTrace.shared.log("pip/projection/ORPHELINE")
+      host.onDeveloperError([
+        "message": "La fenêtre Picture in Picture s'est ouverte alors que l'hôte "
+          + "<PictureInPicture> n'était plus dans l'arbre des vues : elle restera vide. Garder "
+          + "l'hôte monté pendant la projection — pour l'arrêter, appeler PictureInPicture.stop() "
+          + "ou repasser autoEnter à false, plutôt que démonter l'hôte."
+      ])
       return
     }
 
@@ -337,11 +343,14 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     host?.onStart()
   }
 
+  /// AVKit a tenté d'ouvrir et échoué. **Il ne passe pas par ici quand c'est l'ancre qui
+  /// disqualifie** — limite énoncée sur la prop, dans `PictureInPicture.tsx`.
   func pictureInPictureController(
     _ controller: AVPictureInPictureController,
     failedToStartPictureInPictureWithError error: Error
   ) {
     PipTrace.shared.log("pip/ECHEC/\(error.localizedDescription)")
+    host?.onStartFailed(["message": error.localizedDescription])
   }
 
   /// L'utilisateur a tapé la fenêtre pour revenir dans l'app. **Il n'y a aucun bouton « revenir à

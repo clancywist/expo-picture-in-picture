@@ -49,7 +49,7 @@ public class ExpoPictureInPictureModule: Module {
     }.runOnQueue(.main)
 
     View(ExpoPictureInPictureView.self) {
-      Events("onStart", "onStop", "onRestoreRequested")
+      Events("onStart", "onStop", "onStartFailed", "onRestoreRequested", "onDeveloperError")
 
       Prop("autoEnter") { (view: ExpoPictureInPictureView, autoEnter: Bool) in
         view.autoEnter = autoEnter

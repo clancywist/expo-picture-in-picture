@@ -100,6 +100,7 @@ export default function App() {
   const [route, setRoute] = useState<'accueil' | 'ailleurs'>('accueil');
   const [hostMounted, setHostMounted] = useState(true);
   const [unmountArmed, setUnmountArmed] = useState(false);
+  const [armingWithoutHost, setArmingWithoutHost] = useState(false);
   const [pinned, setPinned] = useState(true);
   const [shapeIndex, setShapeIndex] = useState(0);
   const [rafProbe, setRafProbe] = useState(false);
@@ -129,7 +130,15 @@ export default function App() {
     setPinned(next);
     void (async () => {
       await unstable_trace.tap(`epinglage/${next ? 'epingle' : 'depingle'}`);
-      await (next ? PictureInPicture.start() : PictureInPicture.stop());
+      try {
+        await (next ? PictureInPicture.start() : PictureInPicture.stop());
+      } catch (error) {
+        // Le préfixe compte : sans lui, une régression de cette course-ci se lirait comme une ligne
+        // de journal ordinaire. L'hôte a pu être démonté entre-temps — la commande 5 le fait
+        // pendant trois secondes —, mais rien ne dit que c'est la seule chose qui ait échoué.
+        setJournal(`échec : ${(error as Error).message}`);
+        return;
+      }
       setJournal(
         next
           ? 'épinglé — rien ne s’ouvre au premier plan, la sortie suivante ouvrira la fenêtre'
@@ -177,6 +186,33 @@ export default function App() {
       setJournal('hôte remonté — repasser en arrière-plan pour un autre démontage');
     }, CYCLE_MS);
   };
+
+  // L'erreur de développeur la plus facile à commettre : armer alors que l'hôte n'est pas là. Elle
+  // se juge à l'écran, dans le journal — ce qui est mesuré est le message lui-même, qui doit nommer
+  // la cause et le correctif.
+  const armWithoutHost = () => {
+    void unstable_trace.tap('armement/sans-hote');
+    setHostMounted(false);
+    setArmingWithoutHost(true);
+  };
+
+  // L'appel part d'un effet, et non du bouton : la transaction de démontage de Fabric est empilée
+  // sur la main queue pendant le commit, et `start()` n'y arrive qu'après. Armer depuis le bouton
+  // viserait un hôte que le natif tient encore.
+  useEffect(() => {
+    if (!armingWithoutHost) return;
+
+    setArmingWithoutHost(false);
+    void (async () => {
+      try {
+        await PictureInPicture.start();
+        setJournal('armement sans hôte : la promesse a tenu — c’est le défaut que cherche la course');
+      } catch (error) {
+        setJournal((error as Error).message);
+      }
+      setHostMounted(true);
+    })();
+  }, [armingWithoutHost]);
 
   const prepare = () => {
     void (async () => {
@@ -282,6 +318,7 @@ export default function App() {
           label={rafProbe ? '8 · éteindre la boucle rAF' : '8 · allumer la boucle rAF'}
           onPress={toggleRafProbe}
         />
+        <Command label="9 · armer sans hôte" onPress={armWithoutHost} />
       </View>
 
       <Text style={styles.journal}>{journal}</Text>
