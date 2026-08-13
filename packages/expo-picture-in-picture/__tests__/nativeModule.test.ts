@@ -7,26 +7,25 @@ jest.mock('expo-modules-core', () => ({ requireNativeModule: mockRequireNativeMo
 
 beforeEach(() => jest.resetModules());
 
-// Le nom demandé ici doit être exactement le `Name(...)` du module Swift : un écart ne casse aucun
-// build et lève `Cannot find native module` au premier lancement sur device.
-describe('module natif', () => {
-  it('demande le module sous le nom déclaré côté Swift', async () => {
+// The name requested here has to be exactly the `Name(...)` of the Swift module: a mismatch breaks no
+// build and throws `Cannot find native module` on the first launch on device.
+describe('native module', () => {
+  it('requests the module under the name declared on the Swift side', async () => {
     await import('../src/ExpoPictureInPictureModule');
 
     expect(mockRequireNativeModule).toHaveBeenCalledWith('ExpoPictureInPicture');
   });
 
-  it('rapporte le support du device tel que le natif le donne', async () => {
+  it('reports device support exactly as the native side gives it', async () => {
     const nativeModule = (await import('../src/ExpoPictureInPictureModule')).default;
     mockIsPictureInPictureSupported.mockReturnValue(true);
 
     expect(nativeModule.isPictureInPictureSupported()).toBe(true);
   });
 
-  // Expo Go, un prebuild pas relancé, un `pod install` pas passé : les trois arrivent ici sous la
-  // même forme. Le message d'origine ne nomme aucune des trois, et aucune ne se répare comme les
-  // autres.
-  it('nomme les causes et leurs correctifs quand le module natif manque', async () => {
+  // Expo Go, a prebuild not re-run, a `pod install` not run: all three arrive here in the same shape.
+  // The original message names none of the three, and none of them is fixed the way the others are.
+  it('names the causes and their fixes when the native module is missing', async () => {
     mockRequireNativeModule.mockImplementationOnce(() => {
       throw new Error("Cannot find native module 'ExpoPictureInPicture'");
     });

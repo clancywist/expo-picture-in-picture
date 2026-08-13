@@ -1,21 +1,21 @@
 const withPictureInPicture = require('../app.plugin.js');
 
 const hostConfig = () => ({
-  name: 'app-hote',
-  slug: 'app-hote',
+  name: 'host-app',
+  slug: 'host-app',
   ios: {
-    bundleIdentifier: 'com.exemple.hote',
-    infoPlist: { CFBundleDisplayName: 'Hôte' },
+    bundleIdentifier: 'com.example.host',
+    infoPlist: { CFBundleDisplayName: 'Host' },
   },
 });
 
 describe('config plugin', () => {
-  it('rend la config de l’app hôte strictement inchangée', () => {
+  it('returns the host app config strictly unchanged', () => {
     const before = hostConfig();
     expect(withPictureInPicture(hostConfig())).toEqual(before);
   });
 
-  it('n’ajoute aucun background mode ni entitlement', () => {
+  it('adds no background mode and no entitlement', () => {
     const after = withPictureInPicture(hostConfig());
 
     expect(after.ios.infoPlist.UIBackgroundModes).toBeUndefined();

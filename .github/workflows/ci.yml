@@ -6,8 +6,8 @@ on:
   pull_request:
 
 jobs:
-  # Seams B et C. Le seam A — les cinq garanties de mécanisme — exige un device physique et ne
-  # tourne pas ici : le PiP ne fonctionne pas du tout en simulateur.
+  # Seams B and C. Seam A — the five mechanism guarantees — requires a physical device and does not
+  # run here: PiP does not work at all on the simulator.
   check:
     runs-on: ubuntu-latest
     steps:

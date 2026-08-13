@@ -11,15 +11,15 @@ let isSupported: boolean | null = null;
 let listening = false;
 
 function toState(flags: NativePipFlags): PipState {
-  // Une capacité de device, pas une condition passagère : elle se lit une fois.
+  // A device capability, not a passing condition: it is read once.
   isSupported ??= ExpoPictureInPictureModule.isPictureInPictureSupported();
   return derivePipState({ isSupported, ...flags });
 }
 
 /**
- * L'instantané n'est remplacé que lorsque l'état a réellement changé, et pas seulement pour
- * épargner un rendu : `useSyncExternalStore` re-rend en boucle tant que deux lectures consécutives
- * ne rendent pas le *même* objet.
+ * The snapshot is only replaced when the state has genuinely changed, and not merely to save a
+ * render: `useSyncExternalStore` re-renders in a loop for as long as two consecutive reads fail to
+ * return the *same* object.
  */
 function adopt(flags: NativePipFlags): void {
   const next = toState(flags);
@@ -42,9 +42,9 @@ function getSnapshot(): PipState {
 }
 
 /**
- * **Un seul abonnement natif pour tout l'arbre, et il ne se défait jamais.** Il tient l'instantané à
- * jour même quand plus personne ne lit, de sorte qu'un lecteur monté plus tard ne reparte pas d'un
- * état périmé : le natif n'émet qu'aux transitions, et une publication manquée ne se rattrape pas.
+ * **One native subscription for the whole tree, and it is never torn down.** It keeps the snapshot
+ * current even when nobody is reading, so that a reader mounted later does not start from a stale
+ * state: the native side only emits on transitions, and a missed publication is not recoverable.
  */
 function subscribe(reader: () => void): () => void {
   readers.add(reader);
@@ -52,7 +52,7 @@ function subscribe(reader: () => void): () => void {
   if (!listening) {
     listening = true;
     ExpoPictureInPictureModule.addListener('onStateChange', adopt);
-    // L'hôte a pu s'armer entre la première lecture et cet abonnement-ci.
+    // The host may have armed between the first read and this subscription.
     adopt(ExpoPictureInPictureModule.getState());
   }
 
@@ -62,8 +62,8 @@ function subscribe(reader: () => void): () => void {
 }
 
 /**
- * Le même état, hors de React. Son seul lecteur est la sonde de dev des boucles d'animation, qui n'a
- * pas d'arbre où vivre : elle partage ainsi l'abonnement natif unique au lieu d'en ouvrir un second.
+ * The same state, outside React. Its only reader is the dev probe for animation loops, which has no
+ * tree to live in: it shares the single native subscription instead of opening a second one.
  */
 export function watchPipState(listener: (state: PipState) => void): () => void {
   const stop = subscribe(() => listener(getSnapshot()));
@@ -72,27 +72,27 @@ export function watchPipState(listener: (state: PipState) => void): () => void {
 }
 
 /**
- * L'état de la projection, lisible **n'importe où dans l'arbre** — l'hôte n'a pas à en être un
- * ancêtre. Il se met à jour tout seul, par KVO côté natif : **rien n'est sondé**.
+ * The state of the projection, readable **anywhere in the tree** — the host does not have to be an
+ * ancestor. It updates itself, by KVO on the native side: **nothing is polled**.
  *
- * `unavailabilityReason` ne va jamais au-delà de ce qu'AVKit donne : `unsupported-device` quand le
- * device ne sait pas faire de PiP — c'est le cas du simulateur, où il ne fonctionne pas du tout — et
- * `not-currently-possible` sinon. Le premier ne se répare pas, et l'app peut cacher sa
- * fonctionnalité plutôt que la désactiver.
+ * `unavailabilityReason` never goes beyond what AVKit gives: `unsupported-device` when the device
+ * cannot do PiP at all — which is the case on the simulator, where it does not work at all — and
+ * `not-currently-possible` otherwise. The former cannot be fixed, and the app may hide its feature
+ * rather than disable it.
  *
- * **Réserve sur `isPossible` : il ne suit l'ancre qu'à l'état inactif.** Fenêtre ouverte, il reste
- * vrai alors que l'ancre a disparu — une fenêtre ouverte survit à cette disparition. Le lire comme
- * « l'ancre est projetable » n'est donc valide que fenêtre fermée.
+ * **Caveat on `isPossible`: it only tracks the anchor while inactive.** With the window open it stays
+ * true even though the anchor has gone — an open window survives that disappearance. Reading it as
+ * "the anchor is projectable" is therefore only valid while the window is closed.
  *
- * **C'est lui qui porte l'échec de l'ancre, parce que rien d'autre ne le porte.** Quand l'hôte ne
- * satisfait pas la contrainte géométrique — un rectangle non nul dans les bounds de sa fenêtre, et
- * non masqué — iOS n'ouvre rien **et ne signale rien** : ni ouverture, ni échec d'ouverture, donc
- * pas d'`onStartFailed`. La condition est relue à chaque ouverture et jamais à l'armement : un
- * armement refusé se rattrape dès que l'ancre revient, et aucun contrôleur n'est à reconstruire.
+ * **It is what carries anchor failure, because nothing else does.** When the host does not satisfy
+ * the geometric constraint — a non-zero rectangle within its window's bounds, and not hidden — iOS
+ * opens nothing **and signals nothing**: no start, no start failure, therefore no `onStartFailed`.
+ * The condition is re-read on every opening and never at arming time: a refused arming recovers by
+ * itself as soon as the anchor comes back, and no controller has to be rebuilt.
  *
- * **Une condition reste hors de portée** : le réglage iOS « démarrage automatique du PiP » n'a aucun
- * read public. Désactivé, il ne se manifeste que par une fenêtre qui ne s'ouvre pas — indiscernable
- * d'une ancre disqualifiée.
+ * **One condition stays out of reach**: the iOS "start PiP automatically" setting has no public read.
+ * Turned off, it shows up only as a window that does not open — indistinguishable from a disqualified
+ * anchor.
  */
 export function usePictureInPicture(): PipState {
   return useSyncExternalStore(subscribe, getSnapshot);

@@ -1,6 +1,6 @@
-// Seam B — la surface publique, épinglée par annotations explicites. Ce fichier ne s'exécute
-// jamais : il ne sert qu'à faire échouer `tsc --strict` sur toute régression de forme d'API.
-// Chaque valeur est annotée du type attendu, donc un élargissement comme un rétrécissement casse.
+// Seam B — the public surface, pinned by explicit annotations. This file never runs: its only job is
+// to make `tsc --strict` fail on any regression in the shape of the API. Every value is annotated
+// with its expected type, so a widening breaks the build just as much as a narrowing.
 
 import {
   PictureInPicture,
@@ -24,7 +24,7 @@ function ReadState() {
   const isActive: boolean = state.isActive;
   const reason: PipUnavailabilityReason | undefined = state.unavailabilityReason;
 
-  const label: string = [isSupported, isPossible, isActive, reason ?? 'disponible'].join(' ');
+  const label: string = [isSupported, isPossible, isActive, reason ?? 'available'].join(' ');
   return <Text onPress={() => void arm().then(disarm)}>{label}</Text>;
 }
 

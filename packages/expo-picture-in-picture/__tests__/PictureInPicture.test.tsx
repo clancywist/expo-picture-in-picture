@@ -26,10 +26,10 @@ const mockPipState = jest.fn(() => ({ isSupported: true, isPossible: true, isAct
 
 jest.mock('../src/usePictureInPicture', () => ({ usePictureInPicture: () => mockPipState() }));
 
-// Ce seam n'a pas de moteur de rendu — il n'a donc pas non plus de dispatcher de hooks, et
-// `useLayoutEffect` est posé ici. C'est aussi ce qui fait de lui l'oracle du *choix* du hook : une
-// garde repassée en `useEffect` n'enregistrerait plus rien et les démontages ci-dessous tomberaient.
-// Il ne dit en revanche rien de l'ordonnancement réel, qui est la seule chose qui la rend correcte.
+// This seam has no renderer — so it has no hook dispatcher either, and `useLayoutEffect` is stubbed
+// here. That is also what makes it the oracle for the *choice* of hook: a guard moved back to
+// `useEffect` would register nothing and the unmounts below would collapse. It says nothing, on the
+// other hand, about the actual ordering, which is the only thing that makes the guard correct.
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useLayoutEffect: (effect: () => () => void, deps: unknown[]) =>
@@ -37,8 +37,8 @@ jest.mock('react', () => ({
   useEffect: () => {},
 }));
 
-// L'hôte unique se compte dans un module, pas dans un contexte : sans magasin neuf, un test qui
-// monte un hôte laisserait le suivant croire qu'un second est en train de monter.
+// The single host is counted in a module, not in a context: without a fresh store, a test that mounts
+// a host would leave the next one believing a second is on its way up.
 beforeEach(() => {
   jest.resetModules();
   mockLayoutEffects.length = 0;
@@ -46,8 +46,8 @@ beforeEach(() => {
   mockPipState.mockReset().mockReturnValue({ isSupported: true, isPossible: true, isActive: false });
 });
 
-// L'hôte est appelé comme une fonction plutôt que rendu : ce qui se vérifie ici est exactement ce
-// que l'hôte passe à la vue native, pas ce qu'il affiche.
+// The host is called as a function rather than rendered: what is checked here is exactly what the host
+// passes to the native view, not what it displays.
 async function renderHost(props: Record<string, unknown>): Promise<ReactElement> {
   const { PictureInPicture } = await import('../src/PictureInPicture');
   return (PictureInPicture as unknown as (p: Record<string, unknown>) => ReactElement)({
@@ -64,7 +64,7 @@ async function render(props: Record<string, unknown>): Promise<ReactElement> {
   return childrenOf(await renderHost(props))[0];
 }
 
-/** Le remplacement est un composant à part — il faut l'appeler pour voir ce qu'il rend. */
+/** The placeholder is a separate component — it has to be called to see what it renders. */
 function renderPlaceholder(host: ReactElement): ReactElement | null {
   const element = childrenOf(host)[1];
   if (!element) return null;
@@ -78,7 +78,7 @@ function runLayoutEffects(from = 0): (() => void)[] {
     .filter((cleanup) => cleanup !== undefined);
 }
 
-/** Les autres cas n'ont besoin que de ce que l'hôte rend ; ceux-ci portent sur le montage lui-même. */
+/** The other cases only need what the host renders; these ones are about the mounting itself. */
 async function mountHost(): Promise<() => void> {
   const posed = mockLayoutEffects.length;
   await render({});
@@ -89,18 +89,18 @@ async function mountHost(): Promise<() => void> {
   };
 }
 
-describe('hôte de projection', () => {
-  it('n’arme rien tant que le développeur ne l’a pas demandé', async () => {
+describe('projection host', () => {
+  it('arms nothing until the developer asks for it', async () => {
     expect((await render({})).props.autoEnter).toBe(false);
   });
 
-  it('arme dès le montage quand autoEnter est posé', async () => {
+  it('arms from mount when autoEnter is set', async () => {
     expect((await render({ autoEnter: true })).props.autoEnter).toBe(true);
   });
 
-  // La surface publique est `() => void`. Passer le handler natif tel quel livrerait l'événement
-  // Expo à l'app : une fuite d'API que rien ne rattrape ensuite, puisqu'elle compile.
-  it('ne laisse pas l’événement natif atteindre le callback de l’app', async () => {
+  // The public surface is `() => void`. Passing the native handler straight through would hand the
+  // Expo event to the app: an API leak that nothing catches afterwards, since it compiles.
+  it('does not let the native event reach the app callback', async () => {
     const onStart = jest.fn();
 
     (await render({ onStart })).props.onStart({ nativeEvent: {} });
@@ -108,13 +108,13 @@ describe('hôte de projection', () => {
     expect(onStart).toHaveBeenCalledWith();
   });
 
-  it('encaisse l’ouverture de la fenêtre quand l’app n’écoute pas', async () => {
+  it('absorbs the window opening when the app is not listening', async () => {
     const element = await render({});
 
     expect(() => element.props.onStart({ nativeEvent: {} })).not.toThrow();
   });
 
-  it('ne laisse pas l’événement natif atteindre le callback de fermeture', async () => {
+  it('does not let the native event reach the close callback', async () => {
     const onStop = jest.fn();
 
     (await render({ onStop })).props.onStop({ nativeEvent: {} });
@@ -122,47 +122,47 @@ describe('hôte de projection', () => {
     expect(onStop).toHaveBeenCalledWith();
   });
 
-  it('encaisse la fermeture de la fenêtre quand l’app n’écoute pas', async () => {
+  it('absorbs the window closing when the app is not listening', async () => {
     const element = await render({});
 
     expect(() => element.props.onStop({ nativeEvent: {} })).not.toThrow();
   });
 });
 
-describe('échec d’ouverture de la fenêtre', () => {
-  it('livre l’échec à l’app en Error, et non en événement natif', async () => {
+describe('window failing to open', () => {
+  it('delivers the failure to the app as an Error, not as a native event', async () => {
     const onStartFailed = jest.fn();
 
     (await render({ onStartFailed })).props.onStartFailed({
-      nativeEvent: { message: 'PiP indisponible' },
+      nativeEvent: { message: 'PiP unavailable' },
     });
 
     expect(onStartFailed).toHaveBeenCalledWith(expect.any(Error));
-    expect(onStartFailed.mock.calls[0][0].message).toBe('PiP indisponible');
+    expect(onStartFailed.mock.calls[0][0].message).toBe('PiP unavailable');
   });
 
-  it('encaisse l’échec quand l’app n’écoute pas', async () => {
+  it('absorbs the failure when the app is not listening', async () => {
     const element = await render({});
 
     expect(() =>
-      element.props.onStartFailed({ nativeEvent: { message: 'PiP indisponible' } })
+      element.props.onStartFailed({ nativeEvent: { message: 'PiP unavailable' } })
     ).not.toThrow();
   });
 });
 
-describe('hôte unique', () => {
-  it('refuse un second hôte en nommant la cause et le correctif', async () => {
+describe('single host', () => {
+  it('refuses a second host while naming the cause and the fix', async () => {
     await mountHost();
 
     await expect(mountHost()).rejects.toThrow(
-      /un seul hôte <PictureInPicture>[\s\S]*n’en garder qu’un/i
+      /only one <PictureInPicture> host[\s\S]*keep just one/i
     );
   });
 
-  // Changer de route, se déconnecter, recharger à chaud : l'hôte s'en va et revient, et ce
-  // remontage-là n'est pas un second hôte. Le refus qui suit est ce qui distingue un compte juste
-  // d'un compte qui aurait simplement cessé de compter.
-  it('laisse remonter un hôte après le démontage du premier', async () => {
+  // Changing route, logging out, hot reloading: the host goes away and comes back, and that remount is
+  // not a second host. The refusal that follows is what tells a correct count apart from one that has
+  // simply stopped counting.
+  it('lets a host remount after the first one unmounts', async () => {
     const unmount = await mountHost();
     unmount();
 
@@ -172,66 +172,66 @@ describe('hôte unique', () => {
   });
 });
 
-// L'ancre a quitté l'arbre des vues pendant qu'iOS ouvrait la fenêtre : celle-ci restera vide. Rien
-// n'attend cette nouvelle côté app — aucune promesse n'est en cours — donc elle est relancée hors
-// bande, où plus rien ne peut l'avaler : LogBox en dev, échec fatal en prod.
-describe('erreur de développeur signalée par le natif', () => {
+// The anchor left the view tree while iOS was opening the window: the window will stay empty. Nothing
+// on the app side is waiting for that news — no promise is in flight — so it is rethrown out of band,
+// where nothing can swallow it any more: LogBox in dev, fatal failure in production.
+describe('developer error reported by the native side', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  it('relance le message hors de la pile de l’app', async () => {
+  it('rethrows the message outside the app stack', async () => {
     const element = await render({});
 
-    element.props.onDeveloperError({ nativeEvent: { message: 'hôte détaché' } });
+    element.props.onDeveloperError({ nativeEvent: { message: 'host detached' } });
 
-    expect(() => jest.runAllTimers()).toThrow('hôte détaché');
+    expect(() => jest.runAllTimers()).toThrow('host detached');
   });
 
-  it('ne le fait pas remonter dans l’appelant natif, qui n’en ferait rien', async () => {
+  it('does not send it back up into the native caller, which would do nothing with it', async () => {
     const element = await render({});
 
     expect(() =>
-      element.props.onDeveloperError({ nativeEvent: { message: 'hôte détaché' } })
+      element.props.onDeveloperError({ nativeEvent: { message: 'host detached' } })
     ).not.toThrow();
   });
 });
 
-// La prop publique et la prop native ne portent pas le même nom, et l'écart est délibéré :
-// `aspectRatio` est aussi un style Yoga, alors que celle-ci ne décrit que la fenêtre. Un renommage
-// d'un seul côté ne casse aucun build et ne se verrait que sur device, à la forme de la fenêtre.
-describe('ratio de la fenêtre', () => {
-  it('laisse la fenêtre prendre la forme du slot quand rien n’est imposé', async () => {
+// The public prop and the native prop do not share a name, and the difference is deliberate:
+// `aspectRatio` is also a Yoga style, whereas this one describes nothing but the window. Renaming one
+// side breaks no build and would only show up on device, in the shape of the window.
+describe('window ratio', () => {
+  it('lets the window take the shape of the slot when nothing is imposed', async () => {
     expect((await render({})).props.windowAspectRatio).toBeUndefined();
   });
 
-  it('transmet au natif le ratio que l’app impose', async () => {
+  it('passes the ratio the app imposes down to the native side', async () => {
     expect((await render({ aspectRatio: 390 / 72 })).props.windowAspectRatio).toBe(390 / 72);
   });
 });
 
-// L'utilisateur a tapé la fenêtre — il n'y a pas d'autre chemin de retour. Répondre au système
-// n'est jamais à la charge de l'app : ce qui se vérifie ici, c'est que la lib répond quoi qu'elle
-// fasse. Sans réponse, iOS ne ferme pas la fenêtre et la vue reste orpheline hors de l'arbre React.
-describe('demande de retour dans l’app', () => {
+// The user tapped the window — there is no other way back. Answering the system is never the app's
+// job: what is checked here is that the library answers whatever the app does. Without an answer, iOS
+// does not close the window and the view stays orphaned outside the React tree.
+describe('request to come back into the app', () => {
   beforeEach(() => mockFinishRestore.mockReset());
 
-  it('prévient l’app, puis répond au système', async () => {
-    const ordre: string[] = [];
+  it('notifies the app, then answers the system', async () => {
+    const order: string[] = [];
     const onRestoreRequested = jest.fn(async () => {
-      ordre.push('app');
+      order.push('app');
     });
     mockFinishRestore.mockImplementation(() => {
-      ordre.push('lib');
+      order.push('lib');
     });
 
     const element = await render({ onRestoreRequested });
     await element.props.onRestoreRequested({ nativeEvent: {} });
 
     expect(onRestoreRequested).toHaveBeenCalledWith();
-    expect(ordre).toEqual(['app', 'lib']);
+    expect(order).toEqual(['app', 'lib']);
   });
 
-  it('répond au système quand l’app n’écoute pas', async () => {
+  it('answers the system when the app is not listening', async () => {
     const element = await render({});
 
     await element.props.onRestoreRequested({ nativeEvent: {} });
@@ -239,27 +239,27 @@ describe('demande de retour dans l’app', () => {
     expect(mockFinishRestore).toHaveBeenCalled();
   });
 
-  it('répond au système même quand le callback de l’app échoue', async () => {
-    const onRestoreRequested = jest.fn(() => Promise.reject(new Error('route inconnue')));
+  it('answers the system even when the app callback fails', async () => {
+    const onRestoreRequested = jest.fn(() => Promise.reject(new Error('unknown route')));
     const element = await render({ onRestoreRequested });
 
     await expect(element.props.onRestoreRequested({ nativeEvent: {} })).rejects.toThrow(
-      'route inconnue'
+      'unknown route'
     );
     expect(mockFinishRestore).toHaveBeenCalled();
   });
 });
 
-// `autoEnter`, `start()` et `stop()` désignent le même armement : il n'y a qu'un seul mécanisme
-// natif dessous. Ce que ce seam verrouille, c'est que la lib n'en invente pas un second côté JS —
-// que l'armement impératif descend au natif au lieu d'être émulé au-dessus de la prop.
-describe('armement impératif', () => {
+// `autoEnter`, `start()` and `stop()` designate the same arming: there is only one native mechanism
+// underneath. What this seam locks down is that the library does not invent a second one on the JS
+// side — that imperative arming goes down to the native side instead of being emulated over the prop.
+describe('imperative arming', () => {
   beforeEach(() => {
     mockStart.mockReset().mockResolvedValue(undefined);
     mockStop.mockReset().mockResolvedValue(undefined);
   });
 
-  it('arme par le natif', async () => {
+  it('arms through the native side', async () => {
     const { PictureInPicture } = await import('../src/PictureInPicture');
 
     await PictureInPicture.start();
@@ -267,7 +267,7 @@ describe('armement impératif', () => {
     expect(mockStart).toHaveBeenCalled();
   });
 
-  it('désarme par le natif', async () => {
+  it('disarms through the native side', async () => {
     const { PictureInPicture } = await import('../src/PictureInPicture');
 
     await PictureInPicture.stop();
@@ -275,26 +275,26 @@ describe('armement impératif', () => {
     expect(mockStop).toHaveBeenCalled();
   });
 
-  it('armer deux fois de suite est légal', async () => {
+  it('arming twice in a row is legal', async () => {
     const { PictureInPicture } = await import('../src/PictureInPicture');
 
     await expect(PictureInPicture.start().then(() => PictureInPicture.start())).resolves.toBeUndefined();
   });
 
-  // L'erreur de développeur — un armement sans hôte monté — remonte telle quelle. L'avaler ici
-  // laisserait le développeur devant une fenêtre qui ne s'ouvre jamais, sans rien pour le lui dire.
-  it('laisse remonter l’erreur de développeur que le natif lève', async () => {
-    mockStart.mockRejectedValue(new Error('aucun hôte monté'));
+  // The developer error — arming with no host mounted — comes back up as it is. Swallowing it here
+  // would leave the developer in front of a window that never opens, with nothing to tell them why.
+  it('lets the developer error the native side throws come back up', async () => {
+    mockStart.mockRejectedValue(new Error('no host mounted'));
     const { PictureInPicture } = await import('../src/PictureInPicture');
 
-    await expect(PictureInPicture.start()).rejects.toThrow('aucun hôte monté');
+    await expect(PictureInPicture.start()).rejects.toThrow('no host mounted');
   });
 });
 
-// Pendant que le contenu est parti dans la fenêtre, l'app ne garde pas un trou. Tout est en JS :
-// une vue externe tient le slot de layout, la vue native s'en va, le remplacement se superpose.
-describe('remplacement pendant la projection', () => {
-  it('pose le style de l’app sur la vue qui garde le slot, et non sur celle qui part', async () => {
+// While the content is away in the window, the app does not keep a hole. Everything is JS: an outer
+// view holds the layout slot, the native view leaves, the placeholder overlays it.
+describe('placeholder while projecting', () => {
+  it('puts the app style on the view that keeps the slot, not on the one that leaves', async () => {
     const style = { height: 72 };
 
     const host = await renderHost({ style });
@@ -303,20 +303,20 @@ describe('remplacement pendant la projection', () => {
     expect(childrenOf(host)[0].props.style).not.toBe(style);
   });
 
-  it('laisse le trou nu quand l’app n’a rien à y mettre', async () => {
+  it('leaves the hole bare when the app has nothing to put in it', async () => {
     mockPipState.mockReturnValue({ isSupported: true, isPossible: true, isActive: true });
 
     expect(renderPlaceholder(await renderHost({}))).toBeNull();
   });
 
-  // Le contenu est encore chez l'app : le superposer maintenant le doublerait à l'écran.
-  it('ne montre rien tant que la fenêtre n’est pas ouverte', async () => {
+  // The content is still with the app: overlaying it now would show it twice on screen.
+  it('shows nothing until the window is open', async () => {
     const placeholder = <mark />;
 
     expect(renderPlaceholder(await renderHost({ placeholder }))).toBeNull();
   });
 
-  it('superpose le remplacement à l’emplacement libéré', async () => {
+  it('overlays the placeholder on the vacated slot', async () => {
     const placeholder = <mark />;
     mockPipState.mockReturnValue({ isSupported: true, isPossible: true, isActive: true });
 
@@ -326,8 +326,8 @@ describe('remplacement pendant la projection', () => {
     expect(overlay?.props.style).toBe('absoluteFill');
   });
 
-  // Quel que soit le chemin de fermeture : c'est `isActive` qui le porte, et il vient de KVO.
-  it('retire le remplacement à la fermeture', async () => {
+  // Whatever the closing path: `isActive` is what carries it, and it comes from KVO.
+  it('removes the placeholder on close', async () => {
     const placeholder = <mark />;
     const host = await renderHost({ placeholder });
     mockPipState.mockReturnValue({ isSupported: true, isPossible: true, isActive: true });
@@ -338,20 +338,19 @@ describe('remplacement pendant la projection', () => {
     expect(renderPlaceholder(host)).toBeNull();
   });
 
-  // L'état de la projection change à chaque ouverture et à chaque fermeture. Le lire dans l'hôte
-  // ferait re-rendre le sous-arbre projeté à chacune, pour un remplacement que l'app n'a même pas
-  // demandé — d'où un composant à part, qui n'est monté que s'il y a quelque chose à montrer.
-  it('ne lit l’état de la projection que lorsque l’app a un remplacement', async () => {
+  // The state of the projection changes on every opening and every closing. Reading it in the host
+  // would re-render the projected subtree on each one, for a placeholder the app did not even ask for
+  // — hence a separate component, mounted only when there is something to show.
+  it('only reads the projection state once the app has a placeholder', async () => {
     await renderHost({});
 
     expect(mockPipState).not.toHaveBeenCalled();
   });
 });
 
-// Le développeur démonte son hôte — logout, changement de route, remontage à chaud — pendant que la
-// fenêtre est projetée.
-describe('garde de démontage', () => {
-  it('remet la vue en place quand l’hôte est démonté', async () => {
+// The developer unmounts their host — logout, route change, hot reload — while the window is projected.
+describe('unmount guard', () => {
+  it('puts the view back when the host is unmounted', async () => {
     await render({});
 
     for (const cleanup of runLayoutEffects()) cleanup();
@@ -359,7 +358,7 @@ describe('garde de démontage', () => {
     expect(mockPrepareUnmount).toHaveBeenCalled();
   });
 
-  it('ne remet rien en place tant que l’hôte est monté', async () => {
+  it('puts nothing back while the host is mounted', async () => {
     await render({});
 
     runLayoutEffects();
@@ -367,7 +366,7 @@ describe('garde de démontage', () => {
     expect(mockPrepareUnmount).not.toHaveBeenCalled();
   });
 
-  it('pose la garde une fois pour toutes, et non à chaque rendu', async () => {
+  it('sets the guard once and for all, not on every render', async () => {
     await render({ autoEnter: true, onStart: jest.fn() });
 
     expect(mockLayoutEffects).toEqual([

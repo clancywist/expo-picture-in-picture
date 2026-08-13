@@ -7,8 +7,8 @@ public class ExpoPictureInPictureModule: Module {
 
     Events("onStateChange")
 
-    // `[weak self]` : la projection est un singleton qui survit au module, et retenir celui-ci ici
-    // le ferait vivre après le rechargement du contexte JS.
+    // `[weak self]`: the projection is a singleton that outlives the module, and retaining the module
+    // here would keep it alive past a JS context reload.
     OnCreate {
       PipProjection.shared.onStateChange = { [weak self] flags in
         self?.sendEvent("onStateChange", flags.payload)
@@ -19,15 +19,15 @@ public class ExpoPictureInPictureModule: Module {
       AVPictureInPictureController.isPictureInPictureSupported()
     }
 
-    // Synchrone, et lue depuis le thread JS : elle rend le dernier état **publié**, jamais celui du
-    // contrôleur, qui ne se lit que sur le thread principal. C'est l'amorce d'un lecteur qui monte
-    // après une transition — les suivantes lui arrivent par l'événement.
+    // Synchronous, and read from the JS thread: it returns the last **published** state, never the
+    // controller's, which may only be read on the main thread. This is the seed for a reader that
+    // mounts after a transition — subsequent ones reach it through the event.
     Function("getState") { () -> [String: Any] in
       PipProjection.shared.state.payload
     }
 
-    // L'armement impératif vise l'hôte unique, sans que l'app ait de ref à passer. La seule chose
-    // qui rejette est l'erreur de développeur — un armement sans hôte monté.
+    // Imperative arming targets the single host, without the app having any ref to pass. The only
+    // thing that rejects is the developer error — arming with no host mounted.
     AsyncFunction("start") {
       try PipProjection.shared.armImperatively()
     }.runOnQueue(.main)
@@ -36,14 +36,14 @@ public class ExpoPictureInPictureModule: Module {
       PipProjection.shared.setArmed(false)
     }.runOnQueue(.main)
 
-    // Sur le module et non sur la vue : la vue qui compte est celle qui est projetée, et l'app n'a
-    // pas de ref dessus.
+    // On the module and not on the view: the view that matters is the projected one, and the app has
+    // no ref to it.
     AsyncFunction("finishRestore") {
       PipProjection.shared.finishRestore()
     }.runOnQueue(.main)
 
-    // Asynchrone, et c'est établi : le cleanup de layout qui l'appelle court avant que Fabric
-    // n'empile sa transaction de démontage sur cette même queue, donc ce bloc y arrive avant elle.
+    // Async, and that is established: the layout cleanup that calls it runs before Fabric queues its
+    // unmount transaction on this same queue, so this block gets there ahead of it.
     AsyncFunction("prepareUnmount") {
       PipProjection.shared.prepareUnmount()
     }.runOnQueue(.main)
@@ -60,7 +60,7 @@ public class ExpoPictureInPictureModule: Module {
       }
     }
 
-    // Harnais de trace — surface de mainteneur, éteinte par défaut. Voir `PipTrace.swift`.
+    // Trace harness — maintainer surface, off by default. See `PipTrace.swift`.
 
     AsyncFunction("traceEnable") { () -> String in
       PipTrace.shared.enable()
@@ -81,9 +81,9 @@ public class ExpoPictureInPictureModule: Module {
       PipTrace.shared.log(message, origin: "j")
     }
 
-    // Piloter une course par appuis et non par une séquence différée : un `setTimeout` gèle avec
-    // le processus, exactement le cas que ces courses instruisent. Le compteur d'appuis est posé
-    // ici pour que le dépouillement ne prenne pour étape que ce qui a été réellement tapé.
+    // Drive a run by taps and not by a deferred sequence: a `setTimeout` freezes along with the
+    // process, exactly the case these runs instrument. The tap counter sits here so the analysis only
+    // takes as a step what was actually tapped.
     AsyncFunction("traceTap") { (name: String) in
       PipTrace.shared.log("tap/\(PipTrace.shared.nextTap())/\(name)", origin: "j")
     }

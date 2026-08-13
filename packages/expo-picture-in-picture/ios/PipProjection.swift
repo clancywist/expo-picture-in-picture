@@ -2,9 +2,9 @@ import AVKit
 import ExpoModulesCore
 import UIKit
 
-/// Elle reçoit la vue projetée **avant** la moindre passe de layout, quand ses propres bounds sont
-/// encore nulles : un frame posé une fois à l'insertion resterait à zéro et la fenêtre paraîtrait
-/// vide. D'où le recadrage à chaque passe et non à l'insertion.
+/// It receives the projected view **before** any layout pass, while its own bounds are still zero: a
+/// frame set once at insertion time would stay at zero and the window would look empty. Hence the
+/// reframing on every pass rather than at insertion.
 final class PipProjectionHost: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
@@ -14,8 +14,8 @@ final class PipProjectionHost: UIView {
   }
 }
 
-/// Ce qu'AVKit sait de la projection, et rien de plus. Le support du device n'en fait pas partie :
-/// c'est une capacité qui se lit une fois, pas un état qui change.
+/// What AVKit knows about the projection, and nothing more. Device support is not part of it: that is
+/// a capability read once, not a state that changes.
 struct PipStateFlags: Equatable {
   let isPossible: Bool
   let isActive: Bool
@@ -25,17 +25,17 @@ struct PipStateFlags: Equatable {
   }
 }
 
-/// L'armement impératif sans hôte monté est une **erreur de développeur** : la lib ne sait pas quoi
-/// armer, et aucune attente ne le réparera. Les indisponibilités d'environnement, elles, ne lèvent
-/// jamais — elles se lisent dans l'état.
+/// Imperative arming with no host mounted is a **developer error**: the library does not know what to
+/// arm, and no amount of waiting will fix it. Environment unavailability, by contrast, never throws —
+/// it is read from the state.
 final class MissingHostException: Exception {
   override var reason: String {
-    "start() n'a trouvé aucun hôte <PictureInPicture> monté. Monter l'hôte avant d'armer — "
-      + "au-dessus de la navigation, occupant un rectangle non nul à l'écran."
+    "start() found no mounted <PictureInPicture> host. Mount the host before arming — above the "
+      + "navigation, occupying a non-zero rectangle on screen."
   }
 }
 
-/// Un seul hôte par app, donc une seule projection : la cible d'un armement est sans ambiguïté.
+/// One host per app, therefore one projection: the target of an arming call is unambiguous.
 final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   static let shared = PipProjection()
 
@@ -59,8 +59,8 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   private let stateLock = NSLock()
   private var published = PipStateFlags(isPossible: false, isActive: false)
 
-  /// L'état publié, et non celui d'AVKit : le JS le lit de façon synchrone depuis son propre thread,
-  /// alors qu'un contrôleur ne se lit que sur le thread principal.
+  /// The published state, not AVKit's: JS reads it synchronously from its own thread, whereas a
+  /// controller may only be read on the main thread.
   var state: PipStateFlags {
     stateLock.lock()
     defer { stateLock.unlock() }
@@ -69,40 +69,41 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
 
   var onStateChange: ((PipStateFlags) -> Void)?
 
-  /// **Une seule intention d'armement pour toute l'app.** `autoEnter`, `start()` et `stop()` la
-  /// posent tous les trois, parce qu'il n'y a qu'un seul mécanisme natif dessous. La tenir ici, et
-  /// non sur la vue, est ce qui rend les trois surfaces indissociables : laissée sur la prop, elle
-  /// ferait défaire un `stop()` par la passe de layout suivante — l'hôte dit encore `autoEnter` — et
-  /// le désarmement ne durerait pas jusqu'à la sortie suivante, qui est la seule chose qu'il promet.
+  /// **One arming intent for the whole app.** `autoEnter`, `start()` and `stop()` all three set it,
+  /// because there is only one native mechanism underneath. Holding it here rather than on the view
+  /// is what makes the three surfaces inseparable: left on the prop, the next layout pass would undo
+  /// a `stop()` — the host still says `autoEnter` — and disarming would not last until the next
+  /// backgrounding, which is the only thing it promises.
   ///
-  /// Thread principal uniquement : elle n'est lue que depuis le layout et les fonctions du module,
-  /// qui y courent toutes.
+  /// Main thread only: it is read from layout and from the module functions, all of which run there.
   private(set) var isArmed = false
 
-  /// Une capacité de device, pas une condition passagère : elle se lit une fois, et l'armement est
-  /// retenté à chaque passe de layout tant qu'il n'a pas abouti.
+  /// A device capability, not a passing condition: it is read once, and arming is retried on every
+  /// layout pass until it succeeds.
   private lazy var isSupported: Bool = {
     let supported = AVPictureInPictureController.isPictureInPictureSupported()
     if !supported {
-      PipTrace.shared.log("pip/arm/NON-SUPPORTE")
+      PipTrace.shared.log("pip/arm/UNSUPPORTED")
     }
     return supported
   }()
 
-  /// Arme l'auto-inline. Appelable à répétition, y compris à chaque passe de layout.
+  /// Arms auto-inline. Callable repeatedly, including on every layout pass.
   ///
-  /// **La lib ne pose, ne délègue et ne lit aucune session audio, et c'est une décision.** AVKit ne
-  /// s'approprie pas la session sur `AVPictureInPictureVideoCallViewController` — contrairement à
-  /// `AVPlayerViewController`, où il coupe la musique de l'utilisateur et prend Now Playing sans
-  /// qu'un son soit émis. En activer une n'ajouterait aucune capacité et rouvrirait le seul motif
-  /// de rejet App Store documenté sur ce terrain : déclarer de l'audio sans produire de son.
+  /// **The library sets, delegates and reads no audio session, and that is a decision.** AVKit does
+  /// not appropriate the session on `AVPictureInPictureVideoCallViewController` — unlike
+  /// `AVPlayerViewController`, where it cuts the user's music and takes over Now Playing without a
+  /// single sound being emitted. Activating one would add no capability and would reopen the only
+  /// App Store rejection reason actually documented in this area: declaring audio without producing
+  /// sound.
   func arm(host: ExpoPictureInPictureView) {
     guard isSupported else { return }
 
-    // Un hôte remonté — Fast Refresh, retour sur une route — est une **autre vue**. Le contrôleur
-    // déjà armé garderait pour ancre celle qui vient de mourir, et n'ouvrirait plus jamais rien
-    // sans que rien ne le signale. Comparer l'hôte plutôt que tester la seule présence d'un
-    // contrôleur est ce qui rend l'armement idempotent sans le figer sur une vue morte.
+    // A remounted host — Fast Refresh, coming back to a route — is a **different view**. An already
+    // armed controller would keep as its anchor the one that just died, and would never open
+    // anything again without anything signalling it. Comparing the host rather than merely testing
+    // for the presence of a controller is what makes arming idempotent without freezing it onto a
+    // dead view.
     guard self.host !== host else { return }
 
     let callViewController = AVPictureInPictureVideoCallViewController()
@@ -118,8 +119,8 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
       projectionHost.bottomAnchor.constraint(equalTo: root.bottomAnchor)
     ])
 
-    // `AVPictureInPictureVideoCallViewController` est un `UIViewController` nu, sans API propre :
-    // `preferredContentSize` est le seul levier de taille de la fenêtre.
+    // `AVPictureInPictureVideoCallViewController` is a bare `UIViewController` with no API of its
+    // own: `preferredContentSize` is the only lever on the window's size.
     callViewController.preferredContentSize = host.windowContentSize
 
     let source = AVPictureInPictureController.ContentSource(
@@ -129,14 +130,14 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     let controller = AVPictureInPictureController(contentSource: source)
     controller.delegate = self
 
-    // **Décision motivée, à ne pas défaire en croyant simplifier : `startPictureInPicture()` n'est
-    // jamais appelé.** La lib pose ce drapeau et rien d'autre.
+    // **Reasoned decision, not to be undone in the belief it is a simplification:
+    // `startPictureInPicture()` is never called.** The library sets this flag and nothing else.
     //
-    // L'appel explicite n'a été prouvé que sur une ancre racine, configuration que la lib n'a
-    // jamais — l'hôte est structurellement le slot. Sur ancre = slot, une course a vu l'appel
-    // explicite seul n'ouvrir aucune fenêtre, sans explication. Et il n'offre aucune capacité de
-    // plus : ni ouverture au premier plan, ni commande à un coup. Un chemin de code sans bénéfice
-    // et à preuve incomplète se supprime, il ne se teste pas.
+    // The explicit call has only ever been proven on a root anchor, a configuration the library
+    // never has — the host is structurally the slot. With anchor = slot, one run saw the explicit
+    // call on its own open no window at all, unexplained. And it offers no extra capability: no
+    // foreground opening, no one-shot command. A code path with no benefit and incomplete evidence
+    // gets deleted, not tested.
     controller.canStartPictureInPictureAutomaticallyFromInline = true
 
     self.callViewController = callViewController
@@ -144,12 +145,12 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     self.controller = controller
     self.host = host
 
-    // **KVO, jamais de sondage** : ces deux booléens changent sans que la lib ait la main —
-    // l'ancre qui revient dans le viewport relève `isPictureInPicturePossible` toute seule. Les
-    // observer est le seul moyen de tenir l'état de l'app à jour sans payer une boucle.
+    // **KVO, never polling**: these two booleans change without the library having any say — an
+    // anchor coming back into the viewport raises `isPictureInPicturePossible` on its own. Observing
+    // them is the only way to keep the app's state current without paying for a loop.
     //
-    // `.initial` publie l'état du contrôleur neuf sans qu'un second chemin ait à le faire ; il tire
-    // pendant l'`observe`, donc **après** l'affectation ci-dessus et jamais avant.
+    // `.initial` publishes the fresh controller's state without a second code path having to do it;
+    // it fires during `observe`, therefore **after** the assignments above and never before.
     possibleObservation = controller.observe(
       \.isPictureInPicturePossible, options: [.initial, .new]
     ) { [weak self] _, _ in self?.publishState() }
@@ -158,17 +159,17 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     ) { [weak self] _, _ in self?.publishState() }
 
     PipTrace.shared.log(String(
-      format: "pip/arme/slot=%.0fx%.0f/possible=%d",
+      format: "pip/armed/slot=%.0fx%.0f/possible=%d",
       host.bounds.width, host.bounds.height,
       controller.isPictureInPicturePossible ? 1 : 0))
   }
 
-  /// Pose ou défait l'intention d'armement, d'où qu'elle vienne.
+  /// Sets or clears the arming intent, wherever it comes from.
   ///
-  /// Armer prend effet sur-le-champ quand l'hôte est déjà posé : attendre la passe de layout
-  /// suivante ferait dépendre l'armement d'un événement qui n'a aucune raison de venir. Quand il ne
-  /// l'est pas — ancre encore à 0×0, hors fenêtre — l'armement n'échoue pas pour autant : il est
-  /// simplement repris à la première passe qui pose un rectangle.
+  /// Arming takes effect immediately when the host is already laid out: waiting for the next layout
+  /// pass would make arming depend on an event that has no reason to come. When it is not — anchor
+  /// still 0×0, outside a window — arming does not fail for it: it is simply picked up again on the
+  /// first pass that lays down a rectangle.
   func setArmed(_ armed: Bool) {
     guard armed != isArmed else { return }
     isArmed = armed
@@ -180,34 +181,34 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     }
   }
 
-  /// L'armement impératif — `MissingHostException` porte ce qui lève ici, et ce qui ne lève jamais.
+  /// Imperative arming — `MissingHostException` carries what throws here, and what never throws.
   func armImperatively() throws {
     guard ExpoPictureInPictureView.current != nil else { throw MissingHostException() }
     setArmed(true)
   }
 
-  /// Désarme — c'est-à-dire défait l'abonnement, et non ferme la fenêtre.
+  /// Disarms — that is, undoes the subscription, and does not close the window.
   ///
-  /// **`stopPictureInPicture()` ne désarme pas.** Il ferme la fenêtre en cours, en passant par le
-  /// délégué de restitution, et elle **se rouvre à la sortie suivante** : un armement rouvre la
-  /// fenêtre à chaque passage en arrière-plan, indéfiniment, et survit à une fermeture demandée par
-  /// l'utilisateur. Sans ce chemin-ci, l'utilisateur qui dépingle ne peut plus s'en débarrasser.
-  /// **Détruire le contrôleur est le seul désarmement réel établi**, et c'est ce que fait ce code.
+  /// **`stopPictureInPicture()` does not disarm.** It closes the current window, by way of the
+  /// restore delegate, and the window **reopens on the next backgrounding**: one arming reopens the
+  /// window on every backgrounding, indefinitely, and survives a close requested by the user.
+  /// Without this path, the user who unpins can never be rid of it. **Destroying the controller is
+  /// the only real disarming established**, and that is what this code does.
   ///
-  /// **`onStop` n'est pas tiré d'ici, et c'est une décision.** Cet événement dit qu'iOS a fermé la
-  /// fenêtre ; désarmer est l'acte de l'app elle-même, et elle n'a pas à s'en apprendre la nouvelle.
-  /// En tirer un ici doublerait par ailleurs celui qu'un `didStop` de fin de vie du contrôleur
-  /// pourrait encore livrer — ce que la fenêtre devient à sa destruction n'est pas établi.
+  /// **`onStop` is not fired from here, and that is a decision.** That event says iOS closed the
+  /// window; disarming is the app's own act, and it does not need to be told the news. Firing one
+  /// here would also double up with whatever a controller's end-of-life `didStop` might still
+  /// deliver — what becomes of the window when it is destroyed is not established.
   private func disarm() {
     guard controller != nil else { return }
 
-    // La vue rentre **avant** que le contrôleur ne meure : `didStop` ne viendrait plus la chercher,
-    // et elle resterait orpheline dans une fenêtre morte. Le chemin est idempotent, et ce second
-    // appelant est la raison pour laquelle il doit le rester.
+    // The view goes home **before** the controller dies: `didStop` would no longer come for it, and
+    // it would be left orphaned in a dead window. This path is idempotent, and this second caller is
+    // the reason it has to stay that way.
     restoreProjectedView()
 
-    // Un retour demandé et resté sans réponse retiendrait iOS et, une fois le contrôleur détruit, sa
-    // continuation survivrait à ce qu'elle devait fermer.
+    // A restore request left unanswered would hold iOS up and, once the controller is destroyed, its
+    // continuation would outlive the thing it was meant to close.
     finishRestore()
 
     controller?.canStartPictureInPictureAutomaticallyFromInline = false
@@ -218,17 +219,18 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     projectionHost = nil
     self.host = nil
 
-    // Les observations meurent avec le contrôleur : sans cette publication, l'app resterait sur le
-    // dernier état d'un contrôleur qui n'existe plus.
+    // The observations die with the controller: without this publication, the app would be left on
+    // the last state of a controller that no longer exists.
     publishState()
 
-    PipTrace.shared.log("pip/desarme")
+    PipTrace.shared.log("pip/disarmed")
   }
 
-  /// Relit la forme demandée — le slot a pu être redimensionné, l'app a pu imposer un ratio.
+  /// Reads the requested shape again — the slot may have been resized, the app may have imposed a
+  /// ratio.
   ///
-  /// **Jamais pendant la projection** : `bounds` est alors celui de la fenêtre PiP et non du slot,
-  /// et en dériver le ratio le ferait se poursuivre lui-même à chaque passe.
+  /// **Never while projecting**: `bounds` is then the PiP window's and not the slot's, and deriving
+  /// the ratio from it would make it chase itself on every pass.
   func updateWindowRatio() {
     guard let callViewController, let host, host.projectionHost == nil else { return }
 
@@ -239,10 +241,10 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     PipTrace.shared.log(String(format: "pip/ratio/%.0fx%.0f", size.width, size.height))
   }
 
-  /// Publie l'état vers l'app — **thread principal uniquement**, c'est là que KVO et AVKit vivent.
+  /// Publishes the state to the app — **main thread only**, which is where KVO and AVKit live.
   ///
-  /// Un état inchangé n'écrit ni n'émet rien : l'observable est événementiel, et republier à
-  /// l'identique ferait re-rendre l'arbre de l'app pour rien.
+  /// An unchanged state writes nothing and emits nothing: the observable is event-driven, and
+  /// republishing an identical value would re-render the app's tree for nothing.
   private func publishState() {
     let flags = PipStateFlags(
       isPossible: controller?.isPictureInPicturePossible ?? false,
@@ -256,21 +258,21 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     guard changed else { return }
 
     PipTrace.shared.log(
-      "pip/etat/poss=\(flags.isPossible ? 1 : 0)/act=\(flags.isActive ? 1 : 0)")
+      "pip/state/poss=\(flags.isPossible ? 1 : 0)/act=\(flags.isActive ? 1 : 0)")
     onStateChange?(flags)
   }
 
-  /// Déplace la **vue-composant elle-même** dans la fenêtre, jamais ses enfants — voir
-  /// `ExpoPictureInPictureView` pour ce qui rend ce déplacement légal.
+  /// Moves the **component view itself** into the window, never its children — see
+  /// `ExpoPictureInPictureView` for what makes that move legal.
   private func project() {
     guard let host, let projectionHost else { return }
     guard let parent = host.superview else {
-      PipTrace.shared.log("pip/projection/ORPHELINE")
+      PipTrace.shared.log("pip/projected/ORPHANED")
       host.onDeveloperError([
-        "message": "La fenêtre Picture in Picture s'est ouverte alors que l'hôte "
-          + "<PictureInPicture> n'était plus dans l'arbre des vues : elle restera vide. Garder "
-          + "l'hôte monté pendant la projection — pour l'arrêter, appeler PictureInPicture.stop() "
-          + "ou repasser autoEnter à false, plutôt que démonter l'hôte."
+        "message": "The Picture in Picture window opened while the <PictureInPicture> host was no "
+          + "longer in the view tree: it will stay empty. Keep the host mounted while projecting — "
+          + "to stop, call PictureInPicture.stop() or set autoEnter back to false, rather than "
+          + "unmounting the host."
       ])
       return
     }
@@ -279,91 +281,90 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     projection = Projection(parent: parent, index: index, frame: host.frame)
     host.projectionHost = projectionHost
     projectionHost.addSubview(host)
-    PipTrace.shared.log("pip/projection/idx=\(index)/enfants=\(host.subviews.count)")
+    PipTrace.shared.log("pip/projected/idx=\(index)/children=\(host.subviews.count)")
   }
 
-  /// Rend la vue à son parent React, à l'index d'origine — garantie 3.
+  /// Returns the view to its React parent, at its original index — guarantee 3.
   ///
-  /// **Idempotent, et il doit le rester** : `didStop` en est aujourd'hui le seul appelant, mais il
-  /// arrive aussi quand `project()` a renoncé sur `ORPHELINE`, et le désarmement l'appellera à son
-  /// tour.
+  /// **Idempotent, and it must stay that way**: `didStop` is its only caller today, but it also
+  /// arrives when `project()` gave up on `ORPHANED`, and disarming will call it in turn.
   ///
-  /// Le prototype ne restituait que dans son propre désarmement ; la fermeture étant
-  /// déclenchable par l'utilisateur à tout instant sans que la lib ait la main, la vue est restée
-  /// orpheline dans un contrôleur fermé pendant 2 min 24 s, l'arbre React troué tout ce temps.
+  /// The prototype only restored inside its own disarming; since closing can be triggered by the
+  /// user at any moment without the library having any say, the view was left orphaned in a closed
+  /// controller for 2 min 24 s, the React tree holed the whole time.
   func restoreProjectedView() {
     guard let projection, let host else { return }
     self.projection = nil
     host.projectionHost = nil
 
-    // Fabric ne repose le frame que lorsque l'arbre d'ombre bouge, et il n'a pas bougé : la
-    // projection l'a écrasé côté natif, dans son dos. Sans cette reprise la vue revient à sa place
-    // aux dimensions de la fenêtre PiP, et l'écran de l'app n'est pas « intact ».
+    // Fabric only sets the frame again when the shadow tree moves, and it has not moved: the
+    // projection overwrote it on the native side, behind its back. Without restoring it here the
+    // view comes home with the PiP window's dimensions, and the app's screen is not "intact".
     host.frame = projection.frame
 
     guard let parent = projection.parent else {
-      PipTrace.shared.log("pip/restitution/PARENT-ABSENT")
+      PipTrace.shared.log("pip/restored/PARENT-GONE")
       return
     }
 
-    // La fratrie a pu changer pendant la projection : l'index d'origine peut désormais dépasser.
+    // The siblings may have changed during the projection: the original index can now overshoot.
     let index = min(projection.index, parent.subviews.count)
     parent.insertSubview(host, at: index)
-    PipTrace.shared.log("pip/restitution/idx=\(index)")
+    PipTrace.shared.log("pip/restored/idx=\(index)")
   }
 
-  /// La garde de démontage — garantie 4. React s'apprête à détruire l'hôte : la vue projetée rentre
-  /// d'abord, et le démontage se poursuit ensuite sur une vue rangée à sa place.
+  /// The unmount guard — guarantee 4. React is about to destroy the host: the projected view goes
+  /// home first, and the unmount then proceeds on a view back in its place.
   ///
-  /// L'entrée est tracée pour l'œil qui lit la trace brute, entre les deux `willMove` qui montrent
-  /// la vue rentrer puis mourir. Le dépouillement, lui, ne la lit pas : il juge l'ordre de ces
-  /// mouvements-là, et c'est ce qui lui permet de rendre un verdict sur une lib sans garde.
+  /// Entry is traced for the eye reading the raw trace, between the two `willMove` lines that show
+  /// the view coming home and then dying. The analysis does not read it: it judges the order of those
+  /// moves, and that is what lets it return a verdict on a library with no guard at all.
   func prepareUnmount() {
-    PipTrace.shared.log("pip/demontage/garde")
+    PipTrace.shared.log("pip/unmount/guard")
     restoreProjectedView()
   }
 
-  /// Répond au système. La lib répond **toujours** « restauré », après le callback de l'app : le
-  /// booléen est sans effet observable sur cette route — `false` et `true` sont séparés de 7 ms sur
-  /// le `didStop` qui suit — et répondre n'est jamais à la charge de l'app.
+  /// Answers the system. The library **always** answers "restored", after the app's callback: the
+  /// boolean has no observable effect on this route — `false` and `true` are 7 ms apart on the
+  /// `didStop` that follows — and answering is never the app's job.
   func finishRestore() {
     guard let completion = restoreCompletion else { return }
     restoreCompletion = nil
-    PipTrace.shared.log("pip/restauration/repondue")
+    PipTrace.shared.log("pip/restore/answered")
     completion(true)
   }
 
-  /// La projection a lieu ici et non à l'ouverture pressentie, parce qu'elle **retire l'ancre de
-  /// l'app** : l'hôte est à la fois la vue projetée et la vue source de l'auto-inline. Une fenêtre
-  /// déjà ouverte survit à la disparition de son ancre — mesuré, 51 s de contenu vivant sans
-  /// fermeture. Une fenêtre en train de s'ouvrir n'a jamais été observée y survivre.
+  /// Projection happens here and not at the first hint of an opening, because it **removes the app's
+  /// anchor**: the host is both the projected view and the auto-inline source view. An already open
+  /// window survives its anchor disappearing — measured, 51 s of live content with no close. A window
+  /// in the middle of opening has never been observed to survive it.
   func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
     PipTrace.shared.log("pip/didStart")
     project()
     host?.onStart()
   }
 
-  /// AVKit a tenté d'ouvrir et échoué. **Il ne passe pas par ici quand c'est l'ancre qui
-  /// disqualifie** — limite énoncée sur la prop, dans `PictureInPicture.tsx`.
+  /// AVKit tried to open and failed. **It does not come through here when it is the anchor that
+  /// disqualifies** — a limit stated on the prop, in `PictureInPicture.tsx`.
   func pictureInPictureController(
     _ controller: AVPictureInPictureController,
     failedToStartPictureInPictureWithError error: Error
   ) {
-    PipTrace.shared.log("pip/ECHEC/\(error.localizedDescription)")
+    PipTrace.shared.log("pip/FAILED/\(error.localizedDescription)")
     host?.onStartFailed(["message": error.localizedDescription])
   }
 
-  /// L'utilisateur a tapé la fenêtre pour revenir dans l'app. **Il n'y a aucun bouton « revenir à
-  /// l'app » dans la fenêtre : la fenêtre entière est ce bouton**, et ce délégué est le seul avis
-  /// que l'app en reçoive. Elle s'en sert pour naviguer ; c'est la lib qui répond au système.
+  /// The user tapped the window to come back into the app. **There is no "back to the app" button in
+  /// the window: the whole window is that button**, and this delegate is the only notice the app
+  /// gets. The app uses it to navigate; the library is what answers the system.
   ///
-  /// Tant que la réponse n'est pas venue, iOS ne ferme pas — donc `didStop` ne vient pas, donc la
-  /// vue reste hors de l'arbre React. Sans app à prévenir, on répond sur-le-champ.
+  /// Until the answer comes, iOS does not close — so `didStop` does not come, so the view stays out
+  /// of the React tree. With no app to notify, we answer straight away.
   func pictureInPictureController(
     _ controller: AVPictureInPictureController,
     restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
   ) {
-    PipTrace.shared.log("pip/restauration/demandee")
+    PipTrace.shared.log("pip/restore/requested")
     guard let host else {
       completionHandler(true)
       return
@@ -372,8 +373,8 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     host.onRestoreRequested()
   }
 
-  /// La restitution est ici, et pas seulement sur le chemin de fermeture que la lib déclenche :
-  /// c'est le seul délégué que tous les chemins traversent.
+  /// Restoration lives here, and not only on the closing path the library triggers itself: this is
+  /// the one delegate every path goes through.
   func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
     PipTrace.shared.log("pip/didStop")
     restoreProjectedView()

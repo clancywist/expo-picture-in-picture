@@ -1,9 +1,10 @@
 {
   "name": "expo-picture-in-picture",
   "version": "0.1.0",
-  "description": "Projeter un sous-arbre React Native vivant dans la fenêtre Picture in Picture d'iOS.",
+  "description": "Project a live React Native subtree into the iOS Picture in Picture window.",
   "main": "src/index.ts",
   "types": "src/index.ts",
+  "author": "Clancy",
   "license": "MIT",
   "keywords": [
     "react-native",
@@ -16,7 +17,8 @@
     "src",
     "ios",
     "app.plugin.js",
-    "expo-module.config.json"
+    "expo-module.config.json",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit"

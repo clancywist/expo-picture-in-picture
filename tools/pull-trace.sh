@@ -1,10 +1,10 @@
 #!/bin/bash
-# Tire la trace autoritative depuis le device. Elle est écrite dans le conteneur de l'app, donc
-# elle survit à la perte du réseau et à une app bloquée — c'est tout l'intérêt du canal fichier.
+# Pulls the authoritative trace off the device. It is written inside the app container, so it survives
+# losing the network and survives a hung app — which is the whole point of the file channel.
 #
-# Usage : tools/pull-trace.sh [suffixe]
-#   PIP_DEVICE  identifiant du device (défaut : le seul device connecté)
-#   PIP_BUNDLE  bundle identifier de l'app (défaut : celui de l'app d'exemple)
+# Usage: tools/pull-trace.sh [suffix]
+#   PIP_DEVICE  device identifier (default: the only connected device)
+#   PIP_BUNDLE  bundle identifier of the app (default: the example app's)
 set -euo pipefail
 
 BUNDLE=${PIP_BUNDLE:-com.clancywist.expopictureinpicture}
@@ -22,7 +22,7 @@ print(usable[0] if len(usable) == 1 else "")')
 fi
 
 if [ -z "$PIP_DEVICE" ]; then
-  echo "aucun device connecté, ou plusieurs : poser PIP_DEVICE=<identifiant>" >&2
+  echo "no connected device, or more than one: set PIP_DEVICE=<identifier>" >&2
   xcrun devicectl list devices >&2
   exit 1
 fi
@@ -38,5 +38,5 @@ xcrun devicectl device copy from \
   --destination "$DEST" \
   --quiet
 
-echo "$DEST ($(wc -l < "$DEST" | tr -d ' ') lignes)"
+echo "$DEST ($(wc -l < "$DEST" | tr -d ' ') lines)"
 node "$(dirname "$0")/analyse-trace.js" "$DEST"

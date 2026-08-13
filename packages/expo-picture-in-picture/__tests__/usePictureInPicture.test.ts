@@ -13,8 +13,8 @@ jest.mock('expo-modules-core', () => ({
   }),
 }));
 
-// Ce seam n'a pas de moteur de rendu — `useSyncExternalStore` est donc posé ici, ce qui donne prise
-// sur les deux moitiés du contrat : ce que le hook rend, et ce que React réveille.
+// This seam has no renderer — `useSyncExternalStore` is therefore stubbed here, which gives a hold on
+// both halves of the contract: what the hook returns, and what React wakes up.
 let store: { subscribe: (reader: () => void) => () => void; getSnapshot: () => PipState };
 
 jest.mock('react', () => ({
@@ -25,8 +25,8 @@ jest.mock('react', () => ({
   },
 }));
 
-// L'état vit dans un magasin de module, pas dans un contexte : chaque test doit repartir d'un
-// magasin neuf, sans quoi l'état d'un test précédent serait déjà lu.
+// The state lives in a module store, not in a context: every test has to start from a fresh store, or
+// a previous test's state would already be readable.
 beforeEach(() => {
   jest.resetModules();
   mockAddListener.mockReset();
@@ -45,22 +45,22 @@ function publishFromNative(flags: NativePipFlags): void {
   listener(flags);
 }
 
-describe('état de la projection', () => {
-  it('rend l’état que le natif tient', async () => {
+describe('projection state', () => {
+  it('returns the state the native side holds', async () => {
     mockGetState.mockReturnValue({ isPossible: true, isActive: false });
 
     expect(await readState()).toEqual({ isSupported: true, isPossible: true, isActive: false });
   });
 
-  // Le PiP ne fonctionne pas du tout en simulateur, et un device incapable n'est pas une condition
-  // passagère : l'app doit pouvoir cacher sa fonctionnalité au lieu de la désactiver.
-  it('nomme un device incapable, simulateur compris', async () => {
+  // PiP does not work at all on the simulator, and an incapable device is not a passing condition: the
+  // app must be able to hide its feature instead of disabling it.
+  it('names an incapable device, simulator included', async () => {
     mockIsSupported.mockReturnValue(false);
 
     expect((await readState()).unavailabilityReason).toBe('unsupported-device');
   });
 
-  it('n’interroge plus le natif une fois l’état lu — il attend une publication', async () => {
+  it('stops asking the native side once the state is read — it waits for a publication', async () => {
     await readState();
     store.subscribe(() => {});
     mockGetState.mockClear();
@@ -71,14 +71,14 @@ describe('état de la projection', () => {
     expect(mockGetState).not.toHaveBeenCalled();
   });
 
-  it('rend le même objet tant que le natif n’a rien publié', async () => {
+  it('returns the same object as long as the native side has published nothing', async () => {
     await readState();
     store.subscribe(() => {});
 
     expect(store.getSnapshot()).toBe(store.getSnapshot());
   });
 
-  it('ne réveille personne quand le natif republie le même état', async () => {
+  it('wakes nobody when the native side republishes the same state', async () => {
     await readState();
     const reader = jest.fn();
     store.subscribe(reader);
@@ -88,7 +88,7 @@ describe('état de la projection', () => {
     expect(reader).not.toHaveBeenCalled();
   });
 
-  it('met l’état à jour sur publication du natif et réveille les lecteurs', async () => {
+  it('updates the state on a native publication and wakes its readers', async () => {
     await readState();
     const reader = jest.fn();
     store.subscribe(reader);
@@ -99,21 +99,21 @@ describe('état de la projection', () => {
     expect(store.getSnapshot()).toEqual({ isSupported: true, isPossible: true, isActive: true });
   });
 
-  it('sert tous les lecteurs de l’arbre d’un seul abonnement natif', async () => {
+  it('serves every reader in the tree from a single native subscription', async () => {
     await readState();
-    const premier = jest.fn();
+    const first = jest.fn();
     const second = jest.fn();
-    store.subscribe(premier);
+    store.subscribe(first);
     store.subscribe(second);
 
     publishFromNative({ isPossible: true, isActive: false });
 
     expect(mockAddListener).toHaveBeenCalledTimes(1);
-    expect(premier).toHaveBeenCalled();
+    expect(first).toHaveBeenCalled();
     expect(second).toHaveBeenCalled();
   });
 
-  it('relit le natif en s’abonnant', async () => {
+  it('reads the native side again when subscribing', async () => {
     await readState();
     mockGetState.mockReturnValue({ isPossible: true, isActive: false });
 
@@ -122,7 +122,7 @@ describe('état de la projection', () => {
     expect(store.getSnapshot().isPossible).toBe(true);
   });
 
-  it('cesse de réveiller un lecteur démonté', async () => {
+  it('stops waking an unmounted reader', async () => {
     await readState();
     const reader = jest.fn();
     const unsubscribe = store.subscribe(reader);

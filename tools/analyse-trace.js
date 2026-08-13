@@ -5,7 +5,7 @@ const { analyse, formatReport } = require('./trace-analysis');
 
 const path = process.argv[2];
 if (!path) {
-  console.error('usage : node tools/analyse-trace.js <fichier de trace>');
+  console.error('usage: node tools/analyse-trace.js <trace file>');
   process.exit(2);
 }
 

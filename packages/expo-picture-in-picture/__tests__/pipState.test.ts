@@ -1,7 +1,7 @@
 import { derivePipState } from '../src/pipState';
 
 describe('derivePipState', () => {
-  it('nomme le device quand le PiP n’y est pas supporté', () => {
+  it('names the device when PiP is not supported on it', () => {
     expect(derivePipState({ isSupported: false, isPossible: false, isActive: false })).toEqual({
       isSupported: false,
       isPossible: false,
@@ -10,7 +10,7 @@ describe('derivePipState', () => {
     });
   });
 
-  it('distingue un device capable d’une projection momentanément impossible', () => {
+  it('tells a capable device apart from a momentarily impossible projection', () => {
     expect(derivePipState({ isSupported: true, isPossible: false, isActive: false })).toEqual({
       isSupported: true,
       isPossible: false,
@@ -19,7 +19,7 @@ describe('derivePipState', () => {
     });
   });
 
-  it('n’attache aucune raison quand la projection est possible', () => {
+  it('attaches no reason when the projection is possible', () => {
     expect(derivePipState({ isSupported: true, isPossible: true, isActive: false })).toEqual({
       isSupported: true,
       isPossible: true,
@@ -27,7 +27,7 @@ describe('derivePipState', () => {
     });
   });
 
-  it('laisse « supporté » l’emporter sur « possible » : un device incapable n’est pas une condition passagère', () => {
+  it('lets "supported" win over "possible": an incapable device is not a passing condition', () => {
     expect(
       derivePipState({ isSupported: false, isPossible: true, isActive: false })
         .unavailabilityReason

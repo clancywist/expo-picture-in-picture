@@ -2,13 +2,13 @@ import { AppState } from 'react-native';
 
 import { watchPipState } from './usePictureInPicture';
 
-// **Cette sonde compte, elle ne recadence pas — décision motivée, à ne pas défaire en croyant
-// réparer.** Recadencer la boucle sur l'affichage serait la « correction » évidente, et elle
-// exigerait de patcher un global de l'app hôte pour tout son code, pas seulement pour le contenu
-// projeté. La lib ne possède pas cette intervention. Motif complet en §4.7 de `SPEC.md`.
+// **This probe counts, it does not re-pace — a reasoned decision, not to be undone in the belief it
+// is a fix.** Re-pacing the loop onto the display would be the obvious "correction", and it would
+// require patching a global belonging to the host app, for all of its code and not only for the
+// projected content. That intervention is not the library's to make. Full reasoning in `SPEC.md` §4.7.
 
-// Aucun écran ne dépasse 120 Hz, et l'emballement est trois ordres de grandeur plus haut : il n'y a
-// rien entre les deux à départager, et ce seuil n'a donc pas à être ajusté finement.
+// No screen goes above 120 Hz, and a runaway loop is three orders of magnitude higher: there is
+// nothing in between to adjudicate, so this threshold does not need fine tuning.
 const RUNAWAY_PER_SECOND = 400;
 
 const WINDOW_MS = 1000;
@@ -17,22 +17,22 @@ let original: typeof globalThis.requestAnimationFrame | null = null;
 let calls = 0;
 let since = 0;
 
-/** Une fois par exécution, jamais par épisode : répété à chaque ouverture il ne se lirait plus. */
+/** Once per run, never once per episode: repeated on every opening it would stop being read. */
 let warned = false;
 
 function warn(rate: number): void {
   warned = true;
   console.warn(
-    `[expo-picture-in-picture] Une boucle requestAnimationFrame tourne à ~${Math.round(rate)} ` +
-      'appels/s pendant que l’app est en arrière-plan. En arrière-plan, rAF n’est plus cadencé sur ' +
-      'le vsync : il reboucle aussi vite que le thread JS le permet, et brûle la batterie sans rien ' +
-      'afficher de plus — la fenêtre, elle, est rendue à 60 images/s quoi qu’il arrive. Le coût est ' +
-      'celui de la boucle, pas celui du Picture in Picture. Animer par react-native-reanimated, qui ' +
-      'ne passe pas par le thread JS, la supprime.'
+    `[expo-picture-in-picture] A requestAnimationFrame loop is running at ~${Math.round(rate)} ` +
+      'calls/s while the app is in the background. In the background, rAF is no longer paced by the ' +
+      'vsync: it loops as fast as the JS thread allows, and burns battery without displaying ' +
+      'anything more — the window itself is rendered at 60 frames/s regardless. The cost is the ' +
+      'loop’s, not Picture in Picture’s. Animating with react-native-reanimated, which does not go ' +
+      'through the JS thread, removes it.'
   );
 }
 
-/** Compté à la *programmation* et non au rappel : une boucle en reprogramme un par tour. */
+/** Counted at *scheduling* time and not on the callback: a loop schedules one per turn. */
 function countScheduling(): void {
   calls += 1;
 
@@ -53,10 +53,10 @@ function countScheduling(): void {
 function install(): void {
   if (original || warned) return;
 
-  // Capturé dans la fermeture, et non relu depuis le module : une boucle déjà lancée garde la
-  // référence qu'elle avait au départ et continue d'appeler la sonde après sa dépose. Aller
-  // chercher l'original par le module ferait alors trouver `null`, et la boucle mourrait sur une
-  // sonde qui n'existe plus — un plantage causé par l'instrument, dans le seul cas qu'il observe.
+  // Captured in the closure, not read back from the module: a loop already running keeps the
+  // reference it had at the start and goes on calling the probe after it is removed. Fetching the
+  // original through the module would then find `null`, and the loop would die on a probe that no
+  // longer exists — a crash caused by the instrument, in the one case it observes.
   const scheduleFrame = globalThis.requestAnimationFrame;
   original = scheduleFrame;
   calls = 0;
@@ -76,9 +76,9 @@ function uninstall(): void {
 }
 
 /**
- * Ne compte que pendant que la fenêtre est ouverte **et** l'app en arrière-plan : c'est la seule
- * conjonction où la pathologie existe. Au premier plan, rAF est cadencé normalement et compter
- * chacun de ses appels serait payer une sonde pour rien.
+ * Only counts while the window is open **and** the app is in the background: that is the only
+ * conjunction in which the pathology exists. In the foreground, rAF is paced normally and counting
+ * every one of its calls would be paying for a probe for nothing.
  */
 export function watchRunawayAnimationFrames(): () => void {
   let projecting = false;

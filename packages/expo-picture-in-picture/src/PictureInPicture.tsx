@@ -22,12 +22,12 @@ type NativeViewProps = Pick<PictureInPictureProps, 'children' | 'style'> & {
 };
 
 /**
- * **Répondre au système n'est jamais à la charge de l'app.** La lib prévient l'app, attend sa
- * réponse — asynchrone admise — puis répond toujours « restauré » à iOS, y compris quand l'app
- * n'écoute pas ou que son callback échoue. Tant qu'iOS n'a pas sa réponse il ne ferme pas la
- * fenêtre, et la vue projetée reste hors de l'arbre React.
+ * **Answering the system is never the app's job.** The library notifies the app, waits for its reply
+ * — asynchronous allowed — then always answers "restored" to iOS, including when the app is not
+ * listening or its callback fails. Until iOS has its answer it does not close the window, and the
+ * projected view stays out of the React tree.
  *
- * L'échec du callback de l'app n'est pas avalé pour autant : il ressort une fois le système servi.
+ * The app callback's failure is not swallowed for all that: it resurfaces once the system is served.
  */
 async function respondToRestoreRequest(
   request: PictureInPictureProps['onRestoreRequested']
@@ -40,20 +40,20 @@ async function respondToRestoreRequest(
 }
 
 /**
- * **La garde de démontage.** Démonter l'hôte pendant que la fenêtre est projetée laisserait Fabric
- * détruire une vue qui n'est plus chez le parent qu'il lui connaît. Les deux modes d'échec ne se
- * ressemblent pas et c'est ce qui rend cette garde indispensable : en **Debug** l'assertion de
- * `RCTViewComponentView` plante l'app en nommant les deux vues, en **Release** la fenêtre se vide
- * en silence — le bug est alors invisible en production. Le cleanup remet donc la vue en place
- * d'abord, et laisse ensuite le démontage se poursuivre.
+ * **The unmount guard.** Unmounting the host while the window is projected would let Fabric destroy a
+ * view that is no longer at the parent it knows about. The two failure modes look nothing alike, and
+ * that is what makes this guard indispensable: in **Debug** the `RCTViewComponentView` assertion
+ * crashes the app while naming both views, in **Release** the window empties silently — the bug is
+ * then invisible in production. The cleanup therefore puts the view back first, and only then lets
+ * the unmount proceed.
  *
- * **`useLayoutEffect`, jamais `useEffect`, et l'`async` suffit** : le cleanup court dans
- * `commitMutationEffects`, *avant* que Fabric n'empile sa transaction de démontage sur la main
- * queue, donc un bloc posté depuis là y arrive encore avant — marge relevée sur device, 5 à 7 ms.
- * Un cleanup passif courrait après le démontage et ne garderait rien.
+ * **`useLayoutEffect`, never `useEffect`, and `async` is enough**: the cleanup runs inside
+ * `commitMutationEffects`, *before* Fabric queues its unmount transaction on the main queue, so a
+ * block posted from there still gets in ahead of it — margin measured on device, 5 to 7 ms. A passive
+ * cleanup would run after the unmount and would guard nothing.
  *
- * Sans dépendances : elles feraient courir le cleanup au premier changement de prop, c'est-à-dire
- * rendraient la vue à l'app fenêtre encore ouverte.
+ * No dependencies: they would make the cleanup run on the first prop change, which is to say hand the
+ * view back to the app while the window is still open.
  */
 function useUnmountGuard(): void {
   useLayoutEffect(
@@ -64,7 +64,7 @@ function useUnmountGuard(): void {
   );
 }
 
-/** La sonde de dev des boucles `rAF` emballées — rien ne s'installe en production. */
+/** The dev probe for runaway `rAF` loops — nothing is installed in production. */
 function useRunawayAnimationFrameWarning(): void {
   useEffect(() => (__DEV__ ? watchRunawayAnimationFrames() : undefined), []);
 }
@@ -72,26 +72,27 @@ function useRunawayAnimationFrameWarning(): void {
 let mountedHosts = 0;
 
 /**
- * **Un seul hôte par app**, dont l'app change le contenu. En monter deux est une erreur de
- * développeur : les deux armeraient la même projection — il n'y a qu'un mécanisme natif dessous —
- * sur deux ancres différentes, et laquelle part dans la fenêtre ne serait plus une question que la
- * lib puisse trancher. Elle refuse le second plutôt que d'en désigner un.
+ * **One host per app**, whose content the app changes. Mounting two is a developer error: both would
+ * arm the same projection — there is only one native mechanism underneath — on two different anchors,
+ * and which one goes into the window would no longer be a question the library could settle. It
+ * refuses the second rather than designating one.
  *
- * Le compte se tient à l'effet et non au rendu : un rendu peut être jeté puis refait, et compter là
- * ferait crier la lib sur un hôte qui n'a jamais été monté.
+ * The count is kept in an effect and not in render: a render can be thrown away and redone, and
+ * counting there would make the library shout about a host that was never mounted.
  *
- * **La garde est côté JS, et sa limite est là** : le natif, lui, s'ancre au dernier hôte passé en
- * layout, sans rien refuser. Une app qui rattrape cette erreur — une frontière d'erreur React — se
- * retrouve donc avec ses deux hôtes et l'ambiguïté que la règle refuse, sans bruit cette fois.
+ * **The guard is on the JS side, and that is where its limit lies**: the native side anchors to the
+ * last host that went through layout, refusing nothing. An app that catches this error — a React
+ * error boundary — therefore ends up with both of its hosts and the ambiguity the rule refuses, this
+ * time without a sound.
  */
 function useSingleHost(): void {
   useLayoutEffect(() => {
     if (mountedHosts > 0) {
       throw new Error(
-        'expo-picture-in-picture : deux hôtes <PictureInPicture> sont montés en même temps, alors ' +
-          'qu’il n’y a qu’un seul hôte <PictureInPicture> par app. N’en garder qu’un, monté ' +
-          'au-dessus de la navigation, et lui passer pour enfants le contenu à projeter — c’est ce ' +
-          'contenu qui change, pas l’hôte.'
+        'expo-picture-in-picture: two <PictureInPicture> hosts are mounted at the same time, when ' +
+          'there is only one <PictureInPicture> host per app. Keep just one, mounted above the ' +
+          'navigation, and pass it as children the content to project — it is that content that ' +
+          'changes, not the host.'
       );
     }
 
@@ -103,10 +104,10 @@ function useSingleHost(): void {
 }
 
 /**
- * Les erreurs de développeur que seul le natif voit ne rejettent aucune promesse : le délégué
- * d'AVKit d'où elles sortent n'est sur le chemin d'aucun appel de l'app. Les relancer hors bande est
- * ce qui leur rend le bruit dû à leur famille — LogBox en dev, échec fatal en prod — là où un
- * `console.error` se noierait et où une exception rendue au natif ne serait lue par personne.
+ * Developer errors that only the native side sees reject no promise: the AVKit delegate they come out
+ * of is not on the path of any call from the app. Rethrowing them out of band is what gives them the
+ * noise their family deserves — LogBox in dev, fatal failure in production — where a `console.error`
+ * would drown and an exception handed back to the native side would be read by nobody.
  */
 function reportDeveloperError(message: string): void {
   setTimeout(() => {
@@ -118,10 +119,10 @@ const NativeView: ComponentType<NativeViewProps> =
   requireNativeViewManager<NativeViewProps>('ExpoPictureInPicture');
 
 /**
- * Le remplacement est un composant à part, et ce n'est pas un découpage de confort : l'état de la
- * projection change à chaque ouverture et à chaque fermeture, et le lire depuis l'hôte ferait
- * re-rendre le **sous-arbre projeté** à chacune. Ici, rien n'est lu tant que l'app n'a pas donné de
- * remplacement, et quand elle en donne un, seul lui re-rend.
+ * The placeholder is a separate component, and that is not a convenience split: the state of the
+ * projection changes on every opening and every closing, and reading it from the host would re-render
+ * the **projected subtree** on each one. Here nothing is read until the app has supplied a
+ * placeholder, and when it does, only the placeholder re-renders.
  */
 function Placeholder({ children }: { children: ReactNode }) {
   const { isActive } = usePictureInPicture();
@@ -130,59 +131,59 @@ function Placeholder({ children }: { children: ReactNode }) {
 }
 
 /**
- * L'hôte de la projection : ce qu'il enveloppe part vivant dans la fenêtre Picture in Picture.
+ * The projection host: what it wraps goes into the Picture in Picture window, alive.
  *
- * **Armer n'ouvre pas la fenêtre.** `autoEnter` pose un abonnement permanent ; la fenêtre s'ouvre
- * *pendant la transition* vers l'arrière-plan, jamais pendant que l'app est au premier plan. Un
- * armement qui ne « fait rien » à l'écran est le comportement attendu, pas une panne.
+ * **Arming does not open the window.** `autoEnter` sets up a permanent subscription; the window opens
+ * *during the transition* to the background, never while the app is in the foreground. An arming that
+ * "does nothing" on screen is the expected behaviour, not a breakage.
  *
- * **Et fermer la fenêtre ne désarme pas** : l'abonnement survit à une fermeture demandée par
- * l'utilisateur, et la fenêtre revient à chaque sortie de l'app. Repasser `autoEnter` à `false`, ou
- * appeler {@link PictureInPicture.stop}, est ce qui le défait pour de bon — la vue revient à sa
- * place, et la sortie suivante n'ouvre plus rien. Désarmer fenêtre fermée est légal et sans effet.
+ * **And closing the window does not disarm**: the subscription survives a close requested by the
+ * user, and the window comes back every time the app leaves the foreground. Setting `autoEnter` back
+ * to `false`, or calling {@link PictureInPicture.stop}, is what undoes it for good — the view returns
+ * to its place, and the next backgrounding opens nothing. Disarming with the window closed is legal
+ * and has no effect.
  *
- * **`autoEnter` et {@link PictureInPicture.start} posent la même intention**, tenue une seule fois
- * pour toute l'app : armer par la prop et désarmer par l'appel — ou l'inverse — est légal.
+ * **`autoEnter` and {@link PictureInPicture.start} set the same intent**, held once for the whole app:
+ * arming by the prop and disarming by the call — or the other way round — is legal.
  *
- * **`onStop` ne répond pas du désarmement** : cet événement dit qu'iOS a fermé la fenêtre, alors que
- * désarmer est l'acte de l'app elle-même. Suivre l'état de la projection en comptant les événements
- * laisse donc une app en retard d'un désarmement — cet état se lit, il ne se compte pas.
+ * **`onStop` does not answer for disarming**: that event says iOS closed the window, whereas
+ * disarming is the app's own act. Tracking the state of the projection by counting events therefore
+ * leaves an app one disarming behind — this state is read, it is not counted.
  *
- * **Un seul hôte par app, dont l'app change le contenu** : en monter un second lève sur-le-champ.
- * L'hôte doit rester monté et occuper un rectangle non nul dans les bounds de sa fenêtre. La
- * condition est géométrique : il peut être d'opacité nulle ou recouvert par un écran opaque. Une
- * fenêtre déjà ouverte, elle, survit à la disparition de son ancre : naviguer ailleurs pendant la
- * projection ne la ferme pas.
+ * **One host per app, whose content the app changes**: mounting a second one throws on the spot. The
+ * host must stay mounted and occupy a non-zero rectangle within its window's bounds. The condition is
+ * geometric: it may have zero opacity or be covered by an opaque screen. An already open window, for
+ * its part, survives its anchor disappearing: navigating elsewhere while projecting does not close it.
  *
- * **`onStartFailed` dit qu'AVKit a tenté d'ouvrir et échoué — et sa limite est entière** : quand
- * c'est l'ancre qui disqualifie, iOS n'ouvre rien **et ne signale rien**, donc il ne se déclenche
- * pas. Sur ce chemin-là, c'est {@link usePictureInPicture} qui porte l'information, et lui seul. Il
- * ne dit rien non plus des conditions d'environnement, qui n'ouvrent pas de fenêtre sans être des
- * échecs : device incapable, autre PiP déjà actif sur le système.
+ * **`onStartFailed` says AVKit tried to open and failed — and its limit is total**: when it is the
+ * anchor that disqualifies, iOS opens nothing **and signals nothing**, so it does not fire. On that
+ * path it is {@link usePictureInPicture} that carries the information, and it alone. Nor does it say
+ * anything about environment conditions, which open no window without being failures: an incapable
+ * device, another PiP already active on the system.
  *
- * **`onRestoreRequested` n'est pas un bouton de la fenêtre — la fenêtre entière est ce bouton.**
- * Il se lit *l'utilisateur a tapé la fenêtre pour revenir dans l'app ; range ton UI*. La vue, elle,
- * revient à sa place quel que soit le chemin de fermeture, sans que l'app ait à s'en occuper.
+ * **`onRestoreRequested` is not a button in the window — the whole window is that button.** It reads
+ * as *the user tapped the window to come back into the app; put your UI away*. The view itself
+ * returns to its place whatever the closing path, without the app having to deal with it.
  *
- * **`placeholder` remplit l'emplacement libéré tant que la fenêtre est ouverte** — l'espace, lui,
- * est réservé de toute façon : le layout est calculé sur l'arbre React, que la vue native ait été
- * déplacée ou non, donc il n'y a de saut de mise en page ni à l'ouverture ni à la fermeture. Le
- * défaut est le trou nu. Ce qui est passé ici **ne part pas dans la fenêtre** : c'est la seule
- * portion de l'hôte qui reste chez l'app pendant la projection.
+ * **`placeholder` fills the vacated slot while the window is open** — the space itself is reserved
+ * either way: layout is computed on the React tree, whether or not the native view has been moved, so
+ * there is no layout jump either on opening or on closing. The default is the bare hole. What is
+ * passed here **does not go into the window**: it is the only portion of the host that stays with the
+ * app while projecting.
  *
- * **La fenêtre prend la forme de l'élément tel qu'il apparaît dans l'app** : le ratio est dérivé du
- * slot mesuré, et `aspectRatio` prend le pas dessus quand l'app en impose un. Seule la *forme* est
- * transmise — iOS choisit librement l'échelle, de 145 à 418 px de large sur les relevés — mais il ne
- * clampe pas : une barre plate comme une vignette haute sont accordées, à ~0,5 % près.
+ * **The window takes the shape of the element as it appears in the app**: the ratio is derived from
+ * the measured slot, and `aspectRatio` takes precedence when the app imposes one. Only the *shape* is
+ * transmitted — iOS picks the scale freely, from 145 to 418 px wide across the measurements — but it
+ * does not clamp: a flat bar and a tall thumbnail are both granted, to within ~0.5%.
  *
- * **Une animation JS pilotée par `requestAnimationFrame` dans le contenu projeté brûle la
- * batterie.** En arrière-plan, rAF n'est plus cadencé sur le vsync : il reboucle aussi vite que le
- * thread JS le permet, pour un affichage qui, lui, reste à 60 images/s. La lib **n'y touche pas** —
- * elle avertit en dev, une fois, quand elle en voit une. Animer par `react-native-reanimated`, qui
- * ne passe pas par le thread JS, supprime la boucle.
+ * **A JS animation driven by `requestAnimationFrame` inside the projected content burns battery.** In
+ * the background, rAF is no longer paced by the vsync: it loops as fast as the JS thread allows, for a
+ * display that itself stays at 60 frames/s. The library **does not touch it** — it warns in dev, once,
+ * when it sees one. Animating with `react-native-reanimated`, which does not go through the JS thread,
+ * removes the loop.
  *
- * **Réserve héritée, non résolue** : les enfants gardent les dimensions calculées pour la
- * géométrie d'origine, pas pour celle de la fenêtre. Un hôte de taille fixe est le seul cas testé.
+ * **Inherited caveat, unresolved**: children keep the dimensions computed for the original geometry,
+ * not for the window's. A fixed-size host is the only case tested.
  */
 function PictureInPictureHost({
   children,
@@ -217,38 +218,39 @@ function PictureInPictureHost({
   );
 }
 
-// `flexGrow` et non `flex` : ce dernier pose une base de 0, et l'hôte dont l'app n'a pas fixé la
-// hauteur — il se mesure alors sur son contenu — s'écraserait à rien.
+// `flexGrow` and not `flex`: the latter sets a basis of 0, and a host whose height the app has not
+// fixed — it then measures against its content — would collapse to nothing.
 const styles = StyleSheet.create({
   slot: { flexGrow: 1 },
 });
 
 /**
- * Arme la projection, plus tard et impérativement — l'hôte étant unique, la cible est sans
- * ambiguïté et il n'y a rien à lui passer.
+ * Arms the projection, later and imperatively — the host being unique, the target is unambiguous and
+ * there is nothing to pass it.
  *
- * > **`start()` arme, il ne projette pas.** La fenêtre s'ouvre au prochain passage en arrière-plan,
- * > **jamais au premier plan** : un `start()` qui ne fait rien à l'écran a réussi.
+ * > **`start()` arms, it does not project.** The window opens on the next backgrounding, **never in
+ * > the foreground**: a `start()` that does nothing on screen has succeeded.
  *
- * `autoEnter`, `start()` et `stop()` **désignent le même armement**, parce qu'il n'y a qu'un seul
- * mécanisme natif dessous : armer par l'un et désarmer par l'autre est légal, et armer deux fois de
- * suite est sans effet de bord.
+ * `autoEnter`, `start()` and `stop()` **designate the same arming**, because there is only one native
+ * mechanism underneath: arming by one and disarming by the other is legal, and arming twice in a row
+ * has no side effect.
  *
- * **Ce qui rejette et ce qui ne rejette pas** : l'erreur de développeur rejette — armer sans hôte
- * monté. Les conditions d'environnement ne rejettent **jamais** : un device incapable ou une ancre
- * disqualifiée laissent la promesse tenir, et se lisent dans {@link usePictureInPicture}. Un
- * armement qu'elles refusent se rattrape tout seul dès que la condition revient.
+ * **What rejects and what does not**: developer error rejects — arming with no host mounted.
+ * Environment conditions **never** reject: an incapable device or a disqualified anchor leave the
+ * promise standing, and are read from {@link usePictureInPicture}. An arming they refuse recovers by
+ * itself as soon as the condition comes back.
  */
 async function start(): Promise<void> {
   await ExpoPictureInPictureModule.start();
 }
 
 /**
- * Désarme : la sortie suivante n'ouvre plus rien. Désarmer fenêtre fermée est légal et sans effet.
+ * Disarms: the next backgrounding opens nothing. Disarming with the window closed is legal and has no
+ * effect.
  *
- * **Ce n'est pas « fermer la fenêtre »**, et la distinction est celle qui compte : fermer laisse
- * l'abonnement en place, et la fenêtre revient au prochain passage en arrière-plan. C'est cet appel,
- * et lui seul, qui en débarrasse l'utilisateur qui dépingle.
+ * **This is not "close the window"**, and that is the distinction that matters: closing leaves the
+ * subscription in place, and the window comes back on the next backgrounding. This call, and it
+ * alone, is what rids the unpinning user of it.
  */
 async function stop(): Promise<void> {
   await ExpoPictureInPictureModule.stop();

@@ -1,146 +1,146 @@
-# `expo-picture-in-picture` — spécification d'implémentation
+# `expo-picture-in-picture` — implementation specification
 
-Projeter un sous-arbre React Native vivant dans la fenêtre Picture-in-Picture d'iOS.
+Project a live React Native subtree into the iOS Picture-in-Picture window.
 
-**Statut** : spec d'implémentation, arrêtée le 11 août 2026. Elle est l'artefact de destination de la carte Wayfinder `.scratch/pip-ios/map.md` et assemble seize tickets fermés. Chaque affirmation renvoie au ticket qui la porte ; aucune n'est ajoutée ici.
+**Status**: implementation spec, settled on 11 August 2026. It is the destination artefact of the Wayfinder map `.scratch/pip-ios/map.md` and assembles sixteen closed tickets. Every claim points back to the ticket that carries it; none is added here.
 
-**Ce qu'elle n'est pas** : la librairie. L'écriture du package publiable est un chantier séparé.
+**What it is not**: the library. Writing the publishable package is a separate piece of work.
 
-**Base de preuve** : iPhone 17 Pro Max, iOS 26.5.2, Expo SDK 57 / RN 0.86, un seul device. Prototype jetable : [`experiments/video-pip-probe/`](experiments/video-pip-probe).
-
----
-
-## 1. Le problème et le cas d'usage cible
-
-### Ce que la lib fait
-
-Elle projette un sous-arbre React Native — **vivant, pas figé** — dans la fenêtre PiP d'iOS. Le contenu continue de se mettre à jour pendant que l'utilisateur est ailleurs, et la fenêtre flotte **au-dessus de l'app en cours d'utilisation**, y compris au-dessus de l'app hôte elle-même.
-
-### Le discriminant, à écrire en tête de la doc publique
-
-Le concurrent n'est pas une autre lib PiP, c'est **Live Activities** (`ActivityKit`), et il gagne partout où la donnée est structurée, tient dans 4 Ko et se met à jour lentement — sans exiger de processus vivant (ticket `04`). Score de match et suivi de livraison sont ses exemples canoniques ; le lecteur audio est déjà couvert par le Now Playing système.
-
-Ce qui reste au PiP est exclusif et c'est toute la promesse de la lib :
-
-> **Garder un morceau vivant de son UI sous les yeux pendant qu'on utilise une autre app**, avec des pixels arbitraires, sans plafond de 4 Ko ni de 8 h, sans push serveur à monter, et en réutilisant les composants React qui existent déjà dans l'app.
-
-Une Live Activity ne flotte pas au-dessus de l'app en cours d'utilisation : en plein écran ailleurs, il n'en reste que la pilule de la Dynamic Island.
-
-### Ce que la lib ne revendique pas
-
-- **Elle ne promet rien sur le contenu.** Elle garantit un mécanisme (§4.1). Ce que deviennent le toucher, les modales ou la mise en page relève de React Native et d'iOS.
-- **La survie du processus en arrière-plan est un effet de bord**, documenté comme tel et jamais vendu. Pas de mode headless, pas de fenêtre invisible ou 1×1 — c'est une exclusion de contrat, pas une préférence (ticket `06`).
-- **Les flux visio / WebRTC ne sont pas la cible** : les SDK WebRTC embarquent déjà leur propre PiP.
+**Evidence base**: iPhone 17 Pro Max, iOS 26.5.2, Expo SDK 57 / RN 0.86, a single device. Throwaway prototype: [`experiments/video-pip-probe/`](experiments/video-pip-probe).
 
 ---
 
-## 2. Architecture native
+## 1. The problem and the target use case
 
-### 2.1 Route retenue : `AVPictureInPictureVideoCallViewController`
+### What the library does
 
-Un `AVPictureInPictureController` alimenté par une `ContentSource(activeVideoCallSourceView:contentViewController:)`, dont le `contentViewController` est un `AVPictureInPictureVideoCallViewController`.
+It projects a React Native subtree — **live, not frozen** — into the iOS PiP window. The content keeps updating while the user is elsewhere, and the window floats **above the app in use**, including above the host app itself.
 
-**Prouvée sur device, sur notre propre code** (ticket `05`) : une `UIView` UIKit ordinaire s'y affiche **et s'y anime en arrière-plan** — 1 368 ticks consécutifs à 1 Hz, aucun manquant. Un sous-arbre React Native aussi — 954 ticks JS consécutifs.
+### The discriminator, to be written at the top of the public documentation
 
-**Route B (rastérisation `CVPixelBuffer` / `CMSampleBuffer`) n'a pas à être écrite.** Elle n'avait de sens que si les vues UIKit ne s'affichaient pas ; elles s'affichent. La variante « UI arbitraire » de la route B exigeait par ailleurs une API privée (ticket `01`).
+The competitor is not another PiP library, it is **Live Activities** (`ActivityKit`), and it wins everywhere the data is structured, fits in 4 KB and updates slowly — without requiring a live process (ticket `04`). A match score and delivery tracking are its canonical examples; the audio player is already covered by the system Now Playing.
 
-`AVPictureInPictureVideoCallViewController` est un `UIViewController` nu, sans API propre : **`preferredContentSize` est le seul levier de taille** (ticket `07`).
+What is left to PiP is exclusive, and it is the library's whole promise:
 
-### 2.2 Le mécanisme d'intégration React Native — « bras H »
+> **Keep a live piece of your UI in front of the user's eyes while they use another app**, with arbitrary pixels, with no 4 KB or 8 h ceiling, with no server push to build, and reusing the React components the app already has.
 
-C'est la décision la plus lourde de toute la carte, et elle se joue sur une ligne.
+A Live Activity does not float above the app in use: full screen elsewhere, all that is left of it is the Dynamic Island pill.
 
-> **On déplace la vue-composant `ExpoView` elle-même dans le view controller PiP. On ne déplace jamais ses enfants.**
+### What the library does not claim
 
-**Pourquoi.** `RCTViewComponentView.mm:184` porte l'assertion :
+- **It promises nothing about the content.** It guarantees a mechanism (§4.1). What becomes of touch, of modals or of layout is React Native's and iOS's business.
+- **Process survival in the background is a side effect**, documented as such and never sold. No headless mode, no invisible or 1×1 window — that is a contract exclusion, not a preference (ticket `06`).
+- **Video-call / WebRTC streams are not the target**: WebRTC SDKs already ship their own PiP.
+
+---
+
+## 2. Native architecture
+
+### 2.1 Chosen route: `AVPictureInPictureVideoCallViewController`
+
+An `AVPictureInPictureController` fed by a `ContentSource(activeVideoCallSourceView:contentViewController:)`, whose `contentViewController` is an `AVPictureInPictureVideoCallViewController`.
+
+**Proven on device, on our own code** (ticket `05`): an ordinary UIKit `UIView` displays there **and animates there in the background** — 1,368 consecutive ticks at 1 Hz, none missing. A React Native subtree does too — 954 consecutive JS ticks.
+
+**Route B (`CVPixelBuffer` / `CMSampleBuffer` rasterisation) does not have to be written.** It only made sense if UIKit views did not display; they do. The "arbitrary UI" variant of route B also required a private API (ticket `01`).
+
+`AVPictureInPictureVideoCallViewController` is a bare `UIViewController` with no API of its own: **`preferredContentSize` is the only lever on size** (ticket `07`).
+
+### 2.2 The React Native integration mechanism — "arm H"
+
+This is the heaviest decision on the whole map, and it turns on a single line.
+
+> **We move the `ExpoView` component view itself into the PiP view controller. We never move its children.**
+
+**Why.** `RCTViewComponentView.mm:184` carries the assertion:
 
 ```objc
 RCTAssert(childComponentView.superview == self.currentContainerView, …)
 ```
 
-Elle compare le superview de l'enfant **à son parent React**, pas à un emplacement absolu. Or `public typealias ExpoView = ExpoFabricView`, et `ExpoFabricViewObjC : RCTViewComponentView` : **la vue Expo *est* la vue-composant Fabric**, et les enfants RN s'y montent directement. En emmenant la vue-composant, les enfants gardent le superview que React leur croit **où que la vue-hôte atterrisse** — l'assertion est vraie par construction.
+It compares the child's superview **to its React parent**, not to an absolute location. Now `public typealias ExpoView = ExpoFabricView`, and `ExpoFabricViewObjC : RCTViewComponentView`: **the Expo view *is* the Fabric component view**, and RN children mount directly onto it. By taking the component view along, the children keep the superview React believes they have **wherever the host view lands** — the assertion is true by construction.
 
-**Le mécanisme concurrent est disqualifié deux fois.** Verser les enfants dans la fenêtre — ce que fait `insertFallbackView:` dans [`PIPController.m`](https://github.com/react-native-webrtc/react-native-webrtc/blob/master/ios/RCTWebRTC/PIPController.m) de `react-native-webrtc`, 322 k téléchargements/semaine :
+**The competing mechanism is disqualified twice over.** Pouring the children into the window — which is what `insertFallbackView:` does in [`PIPController.m`](https://github.com/react-native-webrtc/react-native-webrtc/blob/master/ios/RCTWebRTC/PIPController.m) from `react-native-webrtc`, 322k downloads/week:
 
-| build | comportement au premier démontage d'un enfant reparenté | ticket |
+| build | behaviour on the first unmount of a reparented child | ticket |
 |---|---|---|
-| **Debug** | **bloque l'app**, 3 fois sur 3. Thread principal figé, pas de RedBox, survit à `SIGKILL`, seul un force-quit en vient à bout | `05` (bras R+) |
-| **Release** | **se vide en silence** : reparentage unique au démarrage, mutations suivantes envoyées dans la vue d'origine restée dans l'app, premier démontage définitif. 30 mutations dont 8 démontages, aucun crash, fenêtre qui ne change plus d'aspect | `11` |
+| **Debug** | **hangs the app**, 3 times out of 3. Main thread frozen, no RedBox, survives `SIGKILL`, only a force quit gets rid of it | `05` (arm R+) |
+| **Release** | **empties silently**: reparenting happens once at startup, later mutations are sent to the original view left behind in the app, the first unmount is final. 30 mutations of which 8 unmounts, no crash, a window that never changes appearance again | `11` |
 
-Le mécanisme H n'est donc pas un choix de propreté : **c'est le seul qui rende du contenu vivant**. Le « we don't support arbitrary compositions there » du mainteneur de `react-native-webrtc` n'était pas de la prudence, c'est ce mur.
+Mechanism H is therefore not a tidiness choice: **it is the only one that delivers live content**. The `react-native-webrtc` maintainer's "we don't support arbitrary compositions there" was not caution, it was this wall.
 
-**Conséquence heureuse : l'arbre React reste unique.** Une seconde racine React aurait coupé le contenu PiP du contexte et de l'état de l'app hôte. Elle n'a pas à être écrite.
+**A happy consequence: the React tree stays single.** A second React root would have cut the PiP content off from the host app's context and state. It does not have to be written.
 
-### 2.3 Layout de la vue projetée
+### 2.3 Layout of the projected view
 
-Yoga continue de poser le frame de la vue projetée depuis l'arbre d'origine. Deux recadrages, des deux côtés (`PipProbeModule.swift:325-341`) :
+Yoga keeps setting the projected view's frame from the original tree. Two corrections, one on each side (`PipProbeModule.swift:325-341`):
 
-- La vue projetée surcharge `layoutSubviews` et se recale sur `projectionHost.bounds` tant qu'elle est projetée.
-- La vue-hôte côté PiP (`FillHost`) recale ses sous-vues sur ses `bounds` à chaque passe — nécessaire parce qu'elle reçoit la vue projetée **avant** la moindre passe de layout, quand ses bounds sont encore nulles.
+- The projected view overrides `layoutSubviews` and realigns onto `projectionHost.bounds` while it is projected.
+- The host view on the PiP side (`FillHost`) realigns its subviews onto its `bounds` on every pass — necessary because it receives the projected view **before** any layout pass at all, while its bounds are still zero.
 
-**Limite héritée et non résolue** : les enfants gardent les dimensions calculées pour la géométrie d'origine, pas pour celle de la fenêtre. C'est [react-native-webrtc#1673](https://github.com/react-native-webrtc/react-native-webrtc/issues/1673), toujours contourné et jamais traité. Testé seulement sur un hôte de taille fixe.
+**Inherited and unresolved limit**: children keep the dimensions computed for the original geometry, not for the window's. This is [react-native-webrtc#1673](https://github.com/react-native-webrtc/react-native-webrtc/issues/1673), still worked around and never addressed. Tested only on a fixed-size host.
 
-### 2.4 Déclencheur — armer l'auto-inline, et rien d'autre
+### 2.4 Trigger — arm auto-inline, and nothing else
 
-> **Contrainte d'implémentation, décision motivée : ne jamais appeler `startPictureInPicture()`.**
-> À écrire comme telle dans le code, sinon un futur contributeur la défera en croyant simplifier (ticket `17`).
+> **Implementation constraint, reasoned decision: never call `startPictureInPicture()`.**
+> To be written as such in the code, otherwise a future contributor will undo it believing they are simplifying (ticket `17`).
 
-La lib pose `canStartPictureInPictureAutomaticallyFromInline = true` et rien d'autre.
+The library sets `canStartPictureInPictureAutomaticallyFromInline = true` and nothing else.
 
-Le raisonnement (ticket `17`) :
+The reasoning (ticket `17`):
 
-1. **L'ancre de la lib n'est jamais la vue racine** — l'hôte `<PictureInPicture>` est structurellement le slot. La seule cellule du tableau que la lib emprunte est « ancre = slot », où l'auto-inline est prouvé.
-2. **L'appel explicite n'est prouvé que sur la racine** (ticket `14`, courses A et G), configuration que la lib n'aura jamais. Une anomalie inexpliquée du ticket `16` — appel explicite seul, ancre = slot, rien ne s'ouvre — est le signal que la transposition n'est pas gratuite.
-3. **Il n'offre aucune capacité de plus** : ni ouverture au premier plan, ni commande à un coup. Un chemin de code sans bénéfice et à preuve incomplète se supprime, il ne se teste pas.
+1. **The library's anchor is never the root view** — the `<PictureInPicture>` host is structurally the slot. The only cell in the table the library borrows is "anchor = slot", where auto-inline is proven.
+2. **The explicit call is only proven on the root** (ticket `14`, runs A and G), a configuration the library will never have. An unexplained anomaly in ticket `16` — explicit call alone, anchor = slot, nothing opens — is the signal that transposing it is not free.
+3. **It offers no extra capability**: no foreground opening, no one-shot command. A code path with no benefit and incomplete evidence gets deleted, not tested.
 
-**Phrase à ne pas écrire dans la doc** : « les deux déclencheurs sont le même comportement sous deux noms ». Ce qui s'écrit : *la lib arme l'auto-inline ; l'appel explicite n'a été prouvé équivalent que sur une ancre racine, configuration que la lib n'emprunte pas.*
+**A sentence not to write in the documentation**: "the two triggers are the same behaviour under two names". What gets written is: *the library arms auto-inline; the explicit call has only been proven equivalent on a root anchor, a configuration the library does not borrow.*
 
-### 2.5 Ce qu'est réellement l'armement
+### 2.5 What arming actually is
 
-**`start()` n'est ni une projection ni une commande : c'est un abonnement permanent** (ticket `14`, course G ; confirmé pour l'auto-inline au ticket `16`, course C1).
+**`start()` is neither a projection nor a command: it is a permanent subscription** (ticket `14`, run G; confirmed for auto-inline in ticket `16`, run C1).
 
-- Un seul armement rouvre la fenêtre **à chaque** passage en arrière-plan, indéfiniment.
-- Il survit à une fermeture demandée par l'utilisateur.
-- **Aucun des deux déclencheurs n'ouvre la fenêtre pendant que l'app est au premier plan.** La fenêtre s'ouvre *pendant la transition* vers l'arrière-plan — `didStart` précède la balise JS `background` de 0,18 à 0,23 s, 8 fois sur 8 (ticket `12`).
-- **AVKit n'offre aucun moyen d'exprimer « projeter une seule fois ».** Un one-shot ne peut être qu'une émulation de la lib, en détruisant le contrôleur sur `didStop`. La v1 ne l'offre pas.
+- A single arming reopens the window on **every** backgrounding, indefinitely.
+- It survives a close requested by the user.
+- **Neither trigger opens the window while the app is in the foreground.** The window opens *during the transition* to the background — `didStart` precedes the JS `background` marker by 0.18 to 0.23 s, 8 times out of 8 (ticket `12`).
+- **AVKit offers no way to express "project once".** A one-shot could only be an emulation by the library, destroying the controller on `didStop`. v1 does not offer it.
 
-### 2.6 Le désarmement n'est pas un passe-plat
+### 2.6 Disarming is not a pass-through
 
-> **`stopPictureInPicture()` ne désarme pas** (ticket `16`, contrôle C2). Il ferme la fenêtre en cours — en passant par le délégué `restore` — et la fenêtre **se rouvre à la sortie suivante**.
+> **`stopPictureInPicture()` does not disarm** (ticket `16`, control C2). It closes the current window — by way of the `restore` delegate — and the window **reopens on the next backgrounding**.
 
-`stop()` doit donc :
+`stop()` must therefore:
 
-1. reposer `canStartPictureInPictureAutomaticallyFromInline = false` ;
-2. détruire le contrôleur (seul désarmement réel établi) ;
-3. rendre la vue projetée à son parent React.
+1. set `canStartPictureInPictureAutomaticallyFromInline = false` again;
+2. destroy the controller (the only real disarming established);
+3. return the projected view to its React parent.
 
-Et puisque `stopPictureInPicture()` déclenche le `restore` de la lib elle-même, **le chemin de restitution de la vue doit être idempotent**, qu'il vienne d'un tap utilisateur ou d'un `stop()` programmatique.
+And since `stopPictureInPicture()` triggers the library's own `restore`, **the view restoration path has to be idempotent**, whether it comes from a user tap or from a programmatic `stop()`.
 
-### 2.7 Restitution de la vue sur `didStop` — obligatoire
+### 2.7 Restoring the view on `didStop` — mandatory
 
-> `pictureInPictureControllerDidStopPictureInPicture` **doit rendre la vue à son parent React**, à l'index d'origine.
+> `pictureInPictureControllerDidStopPictureInPicture` **must return the view to its React parent**, at its original index.
 
-La fermeture est déclenchable par l'utilisateur à tout instant et sans que la lib ait la main (§3.5). Le prototype ne restituait que dans son propre `stop()` : la vue React projetée est restée **orpheline dans un contrôleur fermé pendant 2 min 24 s**, l'arbre React ayant un trou pendant tout ce temps (ticket `14`). C'est le mode d'échec silencieux du ticket `11`, cette fois au premier plan.
+Closing can be triggered by the user at any moment, without the library having any say (§3.5). The prototype only restored inside its own `stop()`: the projected React view was left **orphaned in a closed controller for 2 min 24 s**, the React tree holed the whole time (ticket `14`). This is ticket `11`'s silent failure mode, this time in the foreground.
 
-### 2.8 Garde de démontage — la garantie 4
+### 2.8 Unmount guard — guarantee 4
 
-Quand React démonte l'hôte pendant que la fenêtre est projetée, **la lib remet la vue en place avant de laisser le démontage se poursuivre**.
+When React unmounts the host while the window is projected, **the library puts the view back before letting the unmount proceed**.
 
-L'implémentation prouvée (ticket `12`) : le cleanup d'un `useLayoutEffect` poste la remise en place côté natif.
+The proven implementation (ticket `12`): the cleanup of a `useLayoutEffect` posts the restoration to the native side.
 
 ```tsx
 useLayoutEffect(() => () => { void NativeModule.prepareUnmount() }, [])
 ```
 
-**Pourquoi l'`async` suffit** : le cleanup court dans `commitMutationEffects`, **avant** que Fabric n'empile sa transaction de démontage sur la main queue. Un bloc posté depuis ce cleanup arrive donc encore avant le démontage natif. Marge relevée : 5 à 7 ms. Ordre observé à chaque cycle :
+**Why `async` is enough**: the cleanup runs inside `commitMutationEffects`, **before** Fabric queues its unmount transaction on the main queue. A block posted from that cleanup therefore still gets there ahead of the native unmount. Margin measured: 5 to 7 ms. Order observed on every cycle:
 
 ```
-prepare/async/entree
-willMove/de=FillHost/vers=RCTViewComponentView    ← remise en place
-willMove/de=RCTViewComponentView/vers=nil         ← démontage Fabric
+prepare/async/entry
+willMove/from=FillHost/to=RCTViewComponentView    ← view put back
+willMove/from=RCTViewComponentView/to=nil         ← Fabric unmount
 ```
 
-**Preuve** : 7 démontages sous fenêtre active avec la garde → **7 survies** ; 2 sans garde → **2 crashes**. En build **Debug**, donc assertion vivante. Sans garde :
+**Evidence**: 7 unmounts under an active window with the guard → **7 survivals**; 2 without the guard → **2 crashes**. In a **Debug** build, so with the assertion live. Without the guard:
 
 ```
 NSInternalInconsistencyException
@@ -149,40 +149,40 @@ NSInternalInconsistencyException
   index: 36, existing parent: 0)'   — RCTViewComponentView.mm:184
 ```
 
-Une variante `sync` donne le même ordre par construction et a passé 5/5 au premier plan.
+A `sync` variant gives the same order by construction and passed 5/5 in the foreground.
 
-### 2.9 Ratio de la fenêtre
+### 2.9 Window ratio
 
-`preferredContentSize` posé au ratio du slot mesuré. **iOS respecte le ratio à ~0,5 % et ne clampe pas** (ticket `12`) :
+`preferredContentSize` set to the measured slot's ratio. **iOS respects the ratio to within ~0.5% and does not clamp** (ticket `12`):
 
-| slot demandé | fenêtre accordée | ratio demandé | ratio rendu |
+| slot requested | window granted | ratio requested | ratio rendered |
 |---|---|---|---|
-| 200 × 100 | 209 × 104 | 2,000 | 2,010 |
-| 440 × 478 | 192 × 209 | 0,920 | 0,919 |
-| **390 × 72** | **418 × 77** | 5,417 | 5,429 |
-| **120 × 300** | **145 × 363** | 0,400 | 0,399 |
+| 200 × 100 | 209 × 104 | 2.000 | 2.010 |
+| 440 × 478 | 192 × 209 | 0.920 | 0.919 |
+| **390 × 72** | **418 × 77** | 5.417 | 5.429 |
+| **120 × 300** | **145 × 363** | 0.400 | 0.399 |
 
-Une barre 390×72 donne une fenêtre réellement plate. iOS choisit librement l'échelle (145 à 418 px de large).
+A 390×72 bar gives a genuinely flat window. iOS picks the scale freely (145 to 418 px wide).
 
-> **Contrainte d'implémentation : ne jamais armer le contrôleur dans le tick du montage.** Le slot est mesuré à **0×0 trois fois sur trois** au premier layout, et un run antérieur a même donné `rn/absent` — la vue n'existait pas encore. Dériver **après le premier layout**, avec repli sur un ratio par défaut si le slot est encore nul.
+> **Implementation constraint: never arm the controller in the mount tick.** The slot measures **0×0 three times out of three** on the first layout, and an earlier run even gave `rn/absent` — the view did not exist yet. Derive **after the first layout**, falling back to a default ratio if the slot is still zero.
 
-### 2.10 Session audio — ne toucher à rien
+### 2.10 Audio session — touch nothing
 
-> **La lib ne pose aucune session, n'en délègue aucune, n'en lit aucune.**
+> **The library sets no session, delegates none, reads none.**
 
-**AVKit ne s'approprie pas la session sur `AVPictureInPictureVideoCallViewController`** (ticket `05`) — contrairement à `AVPlayerViewController`, où il coupe la musique de l'utilisateur et prend Now Playing sans qu'un son soit émis (ticket `09`). **Le comportement d'AVKit dépend du type de contrôleur PiP**, et la route retenue est du bon côté de cet écart.
+**AVKit does not appropriate the session on `AVPictureInPictureVideoCallViewController`** (ticket `05`) — unlike `AVPlayerViewController`, where it cuts the user's music and takes over Now Playing without a single sound being emitted (ticket `09`). **AVKit's behaviour depends on the type of PiP controller**, and the chosen route is on the right side of that divide.
 
-C'est aussi ce que fait déjà `PIPController.m`, qui n'appelle jamais `AVAudioSession` — ce qui n'était pas un oubli mais la bonne architecture (ticket `10`).
+It is also what `PIPController.m` already does, never calling `AVAudioSession` — which was not an oversight but the right architecture (ticket `10`).
 
 ---
 
-## 3. API publique
+## 3. Public API
 
-Package : **`expo-picture-in-picture`** (vérifié libre sur npm ; `expo-pip` est pris). Réserve assumée : le préfixe `expo-` fait « officiel Expo » sans l'être.
+Package: **`expo-picture-in-picture`** (verified available on npm; `expo-pip` is taken). Accepted caveat: the `expo-` prefix reads as "official Expo" without being it.
 
-Surface typecheckée sous `tsc --strict` : [`.scratch/pip-ios/assets/07-api-publique.tsx`](.scratch/pip-ios/assets/07-api-publique.tsx).
+Surface typechecked under `tsc --strict`: [`.scratch/pip-ios/assets/07-api-publique.tsx`](.scratch/pip-ios/assets/07-api-publique.tsx).
 
-### 3.1 Forme : un hôte unique, monté au-dessus de la navigation
+### 3.1 Shape: a single host, mounted above the navigation
 
 ```tsx
 <PictureInPicture autoEnter placeholder={…} style={{ height: 72 }}>
@@ -190,29 +190,29 @@ Surface typecheckée sous `tsc --strict` : [`.scratch/pip-ios/assets/07-api-publ
 </PictureInPicture>
 ```
 
-**Un seul hôte par app, dont l'app change le contenu.** En monter deux est une erreur de développeur, bruyante.
+**One host per app, whose content the app changes.** Mounting two is a developer error, and a noisy one.
 
-**Le composant enveloppant n'était pas un choix de goût.** Le mécanisme H déplace la vue-composant elle-même, et c'est son `layoutSubviews` qui tient le cadrage dans la fenêtre : projeter la ref d'une `<View>` RN quelconque exigerait une classe de vue qui n'est pas la nôtre (ticket `07`).
+**The wrapping component was not a matter of taste.** Mechanism H moves the component view itself, and it is its `layoutSubviews` that holds the framing inside the window: projecting the ref of any old RN `<View>` would require a view class that is not ours (ticket `07`).
 
-**Ce que l'hôte unique rembourse** : il **dissout** la règle de conflit entre candidats au lieu de la trancher — avec un seul hôte il n'y a pas deux candidats — et il transforme en contrainte d'API ce qui n'était qu'un conseil de doc : l'hôte vit au-dessus de la navigation, donc naviguer ne le démonte pas, donc **naviguer ne ferme pas la fenêtre**.
+**What the single host pays back**: it **dissolves** the conflict rule between candidates instead of settling it — with one host there are not two candidates — and it turns into an API constraint what was only a documentation tip: the host lives above the navigation, so navigating does not unmount it, so **navigating does not close the window**.
 
-Le coût se déplace sans disparaître : **le contenu projetable doit être hissé au-dessus de la navigation, avec son état.**
+The cost moves without disappearing: **the projectable content has to be hoisted above the navigation, along with its state.**
 
-### 3.2 La surface
+### 3.2 The surface
 
 ```ts
 type PipState = {
-  isSupported: boolean;   // isPictureInPictureSupported() — faux sur simulateur
-  isPossible: boolean;    // isPictureInPicturePossible — voir §3.4
+  isSupported: boolean;   // isPictureInPictureSupported() — false on the simulator
+  isPossible: boolean;    // isPictureInPicturePossible — see §3.4
   isActive: boolean;
   unavailabilityReason?: 'unsupported-device' | 'not-currently-possible';
 };
 
 type PictureInPictureProps = {
   children: React.ReactNode;
-  autoEnter?: boolean;          // armé dès le montage. Défaut : false
+  autoEnter?: boolean;          // armed from mount. Default: false
   placeholder?: React.ReactNode;
-  aspectRatio?: number;         // défaut : dérivé du slot mesuré (§2.9)
+  aspectRatio?: number;         // default: derived from the measured slot (§2.9)
   style?: StyleProp<ViewStyle>;
   onStart?: () => void;
   onStop?: () => void;
@@ -222,309 +222,309 @@ type PictureInPictureProps = {
 
 function PictureInPicture(props: PictureInPictureProps): JSX.Element;
 namespace PictureInPicture {
-  function start(): Promise<void>;   // arme
-  function stop(): Promise<void>;    // désarme
+  function start(): Promise<void>;   // arms
+  function stop(): Promise<void>;    // disarms
 }
 function usePictureInPicture(): PipState;
 ```
 
-### 3.3 `autoEnter`, `start()` et `stop()` désignent le même armement
+### 3.3 `autoEnter`, `start()` and `stop()` designate the same arming
 
-C'est le point que la spec doit désambiguïser, parce que les tickets `14` et `17` ont retiré la distinction que le contrat `06` croyait faire.
+This is the point the spec has to disambiguate, because tickets `14` and `17` removed the distinction contract `06` believed it was making.
 
-| surface | effet |
+| surface | effect |
 |---|---|
-| `autoEnter` | armé dès le montage de l'hôte |
-| `start()` | arme plus tard, impérativement |
-| `stop()` | désarme (§2.6) |
+| `autoEnter` | armed from the host's mount |
+| `start()` | arms later, imperatively |
+| `stop()` | disarms (§2.6) |
 
-**Il n'y a qu'un seul mécanisme natif dessous** : `canStartPictureInPictureAutomaticallyFromInline`. L'opt-in « auto par élément + manuel » du contrat `06` **ne recouvre pas deux comportements natifs distincts** — c'est une distinction que la lib inventerait (ticket `14`).
+**There is only one native mechanism underneath**: `canStartPictureInPictureAutomaticallyFromInline`. Contract `06`'s "auto per element + manual" opt-in **does not cover two distinct native behaviours** — it is a distinction the library would be inventing (ticket `14`).
 
-**À documenter sans ambiguïté** : ni l'un ni l'autre n'ouvre la fenêtre pendant que l'app est au premier plan. `start()` **arme**, il ne projette pas. La fenêtre s'ouvre au prochain passage en arrière-plan.
+**To be documented without ambiguity**: neither one opens the window while the app is in the foreground. `start()` **arms**, it does not project. The window opens on the next backgrounding.
 
-### 3.4 Ce que l'hôte doit respecter — la contrainte d'ancre
+### 3.4 What the host must respect — the anchor constraint
 
-> **L'hôte doit rester monté, occuper un rectangle non nul dans les bounds de sa fenêtre, et ne pas être `isHidden`.**
+> **The host must stay mounted, occupy a non-zero rectangle within its window's bounds, and not be `isHidden`.**
 
-**La contrainte est géométrique, pas visuelle** (ticket `16`, six états exercés) :
+**The constraint is geometric, not visual** (ticket `16`, six states exercised):
 
-| état de l'hôte | fenêtre |
+| host state | window |
 |---|---|
-| à l'écran | **s'ouvre** |
-| `alpha: 0` / `opacity: 0` | **s'ouvre** |
-| recouvert par un écran opaque plein cadre | **s'ouvre** |
-| hors viewport (`left: -1000`) | rien |
-| taille 0 | rien |
-| `isHidden` | rien |
+| on screen | **opens** |
+| `alpha: 0` / `opacity: 0` | **opens** |
+| covered by a full-frame opaque screen | **opens** |
+| outside the viewport (`left: -1000`) | nothing |
+| zero size | nothing |
+| `isHidden` | nothing |
 
-**`opacity: 0` et « recouvert par un écran de navigation » sont explicitement permis.** C'est ce qui sauve la forme de l'API : un hôte hissé au-dessus de la navigation peut être invisible, il doit seulement rester posé quelque part dans le viewport avec une surface non nulle.
+**`opacity: 0` and "covered by a navigation screen" are explicitly allowed.** That is what saves the shape of the API: a host hoisted above the navigation may be invisible, it only has to stay placed somewhere in the viewport with a non-zero area.
 
-**La condition est relue à chaque ouverture, jamais à l'armement** :
+**The condition is re-read on every opening, never at arming time**:
 
-- un armement refusé **se rattrape** dès que l'ancre revient (`didStart` 3 s après le retour) ;
-- un armement accepté **ne garantit rien** ;
-- le contrôleur **n'est jamais invalidé** — `poss` remonte de 0 à 1 tout seul. Pas de contrôleur à reconstruire.
+- a refused arming **recovers** as soon as the anchor comes back (`didStart` 3 s after the return);
+- an accepted arming **guarantees nothing**;
+- the controller is **never invalidated** — `poss` goes back from 0 to 1 on its own. No controller to rebuild.
 
-**Et une fenêtre déjà ouverte survit à la disparition de son ancre** — 51 s mesurées, contenu vivant, aucun `didStop`. Naviguer ailleurs pendant la projection ne ferme pas la fenêtre.
+**And an already open window survives its anchor disappearing** — 51 s measured, live content, no `didStop`. Navigating elsewhere while projecting does not close the window.
 
-**Réserve à énoncer dans la doc de `isPossible`** : l'observable ne suit l'ancre **qu'à l'état inactif**. Fenêtre ouverte, il reste à 1 alors que l'ancre a disparu. Toute lecture de `isPossible` comme « l'ancre est projetable » n'est valide que fenêtre fermée.
+**Caveat to state in `isPossible`'s documentation**: the observable only tracks the anchor **while inactive**. With the window open it stays at 1 even though the anchor has gone. Any reading of `isPossible` as "the anchor is projectable" is only valid with the window closed.
 
-**Mode d'échec** : quand l'ancre disqualifie, iOS n'ouvre rien **et ne signale rien** — aucun `didStart`, aucun `failedToStart`. `onStartFailed` ne se déclenche pas sur ce chemin. C'est `isPossible` qui porte l'information.
+**Failure mode**: when the anchor disqualifies, iOS opens nothing **and signals nothing** — no `didStart`, no `failedToStart`. `onStartFailed` does not fire on that path. `isPossible` is what carries the information.
 
-### 3.5 `onRestoreRequested` — pas ce que le nom laisse croire
+### 3.5 `onRestoreRequested` — not what the name suggests
 
-> **Il n'y a aucun bouton « revenir à l'app » dans la fenêtre** (ticket `12`, confirmé visuellement deux fois). **La fenêtre entière est ce bouton** : taper dessus appelle le délégué `restore` puis ferme la fenêtre (ticket `14`, course D).
+> **There is no "back to the app" button in the window** (ticket `12`, confirmed visually twice). **The whole window is that button**: tapping it calls the `restore` delegate and then closes the window (ticket `14`, run D).
 
-Ce que la doc doit dire : *l'utilisateur a tapé la fenêtre pour revenir à l'app ; range ton UI.* L'app s'en sert pour naviguer.
+What the documentation has to say: *the user tapped the window to come back to the app; put your UI away.* The app uses it to navigate.
 
-**La lib répond toujours `restored = true` à iOS** après le callback (async admis) : répondre au système n'est jamais à la charge de l'app. Le booléen est **sans effet observable sur cette route** — `completionHandler(false)` et `completionHandler(true)` sont séparés de 7 ms sur le `didStop` qui suit. On le transmet pour la forme.
+**The library always answers `restored = true` to iOS** after the callback (async allowed): answering the system is never the app's job. The boolean has **no observable effect on this route** — `completionHandler(false)` and `completionHandler(true)` are 7 ms apart on the `didStop` that follows. We pass it along for form's sake.
 
-**Correction à ne pas perdre** : le ticket `12` avait attribué ce délégué au retour au premier plan. C'est faux — c'était le geste de l'opérateur (le tap) qui le déclenchait. **Premier plan et fenêtre PiP ne s'excluent pas** (§4.1, garantie 5).
+**A correction not to lose**: ticket `12` attributed this delegate to returning to the foreground. That is false — it was the operator's gesture (the tap) that triggered it. **Foreground and PiP window are not mutually exclusive** (§4.1, guarantee 5).
 
 ### 3.6 `placeholder`
 
-Prop optionnelle rendue par-dessus l'emplacement libéré tant que `isActive` ; défaut = le trou nu.
+An optional prop rendered over the vacated slot while `isActive`; default = the bare hole.
 
-**Entièrement JS, aucune surface native ajoutée** : une `<View>` externe garde le slot de layout, la vue native part, le placeholder se superpose en absolu. Aucun risque pris sur le mécanisme prouvé.
+**Entirely JS, no native surface added**: an outer `<View>` keeps the layout slot, the native view leaves, the placeholder is overlaid absolutely. No risk taken on the proven mechanism.
 
-### 3.7 Hors surface, à dessein
+### 3.7 Off the surface, deliberately
 
-- **Pas de `willStart` / `willStop`** — AVKit les expose, rien ne les a réclamés en v1.
-- **Pas d'`isSuspended`** — `isPictureInPictureSuspended` n'a **jamais été observé vrai** : 976 échantillons au ticket `12` dont 418 fenêtre active (écran verrouillé, fenêtre rangée, plein écran, FaceTime), plus la campagne entière du ticket `13`. La trace s'arrête même net, processus mort, fenêtre encore active, sans qu'il passe à 1. **Un état qu'on ne sait pas déclencher est un contrat qu'on ne peut pas tenir.**
-- **Pas d'`onSuspend` / `onResume` ni de champ de gel** — voir §4.4.
-- **Pas de mode headless, de fenêtre invisible ou 1×1** — exclusion de contrat.
-- **Pas de règle de conflit entre candidats** — un seul hôte, le conflit est structurellement impossible.
-- **Pas de mode « projection immédiate »** — AVKit ne le permet pas (§2.5).
-- **Aucune promesse sur le contenu** — toucher, modales, mise en page.
+- **No `willStart` / `willStop`** — AVKit exposes them, nothing called for them in v1.
+- **No `isSuspended`** — `isPictureInPictureSuspended` has **never been observed true**: 976 samples in ticket `12`, of which 418 with the window active (locked screen, window stashed at the edge, full screen, FaceTime), plus ticket `13`'s entire campaign. The trace even stops dead, process gone, window still active, without it ever going to 1. **A state we do not know how to trigger is a contract we cannot honour.**
+- **No `onSuspend` / `onResume` and no freeze field** — see §4.4.
+- **No headless mode, invisible or 1×1 window** — contract exclusion.
+- **No conflict rule between candidates** — a single host makes the conflict structurally impossible.
+- **No "project immediately" mode** — AVKit does not allow it (§2.5).
+- **No promise about the content** — touch, modals, layout.
 
 ---
 
-## 4. Contrat lib ↔ app hôte
+## 4. Library ↔ host app contract
 
-> **La lib garantit un mécanisme, n'exige rien, et ne promet rien sur le contenu.**
+> **The library guarantees a mechanism, requires nothing, and promises nothing about the content.**
 
-### 4.1 Les garanties de mécanisme — le contrat, énumérable et prouvé
+### 4.1 The mechanism guarantees — the contract, enumerable and proven
 
-| | Garantie | Preuve |
+| | Guarantee | Evidence |
 |---|---|---|
-| 1 | Le sous-arbre est reparenté dans la fenêtre et continue d'y rendre | ✅ 954 ticks JS consécutifs, device (`05`) |
-| 2 | Le re-render structurel du sous-arbre projeté est légal | ✅ 11 démontages d'enfants sans incident (`05`) |
-| 3 | La vue revient à sa place à la sortie du PiP | ✅ réinsertion à l'index d'origine (`05`) |
-| 4 | Le démontage de l'hôte lui-même ne casse pas l'app | ✅ 7 démontages avec garde → 7 survies ; 2 sans garde → 2 crashes, **en Debug** (`12`) |
-| 5 | Une fenêtre ouverte survit à la disparition de son ancre | ✅ 51 s, `act=1`, aucun `didStop` (`16`) |
+| 1 | The subtree is reparented into the window and keeps rendering there | ✅ 954 consecutive JS ticks, device (`05`) |
+| 2 | Structural re-rendering of the projected subtree is legal | ✅ 11 child unmounts with no incident (`05`) |
+| 3 | The view comes back to its place when PiP ends | ✅ reinserted at the original index (`05`) |
+| 4 | Unmounting the host itself does not break the app | ✅ 7 unmounts with the guard → 7 survivals; 2 without → 2 crashes, **in Debug** (`12`) |
+| 5 | An open window survives its anchor disappearing | ✅ 51 s, `act=1`, no `didStop` (`16`) |
 
-**Deux modes d'échec à énoncer**, parce qu'ils ne se ressemblent pas : **Debug plante bruyamment, Release se vide en silence.** La garantie 4 n'est pas un confort de propreté — sans elle, le bug est invisible en production.
+**Two failure modes to state**, because they look nothing alike: **Debug crashes loudly, Release empties silently.** Guarantee 4 is not a matter of tidiness — without it, the bug is invisible in production.
 
-### 4.2 Ce que la lib exige de l'app hôte — rien
+### 4.2 What the library requires of the host app — nothing
 
-Vérifié sur le projet natif du prototype plutôt que déduit : `UIBackgroundModes` est **absent** de l'`Info.plist` (la clé n'existe pas), et le fichier d'entitlements est un dictionnaire vide. Le bras N du ticket `05` a tenu 954 ticks dans ces conditions.
+Verified on the prototype's native project rather than deduced: `UIBackgroundModes` is **absent** from the `Info.plist` (the key does not exist), and the entitlements file is an empty dictionary. Ticket `05`'s arm N held 954 ticks under those conditions.
 
-- Aucune clé `Info.plist`, aucun entitlement, aucun background mode, aucune session audio, aucun son.
-- **Un config plugin est publié malgré tout, vide de contenu natif** — point d'ancrage pour de futurs besoins, et convention des modules Expo. Il ne coûte rien : un module natif interdit déjà Expo Go, donc le dev client était de toute façon obligatoire.
+- No `Info.plist` key, no entitlement, no background mode, no audio session, no sound.
+- **A config plugin ships all the same, empty of native content** — an anchor point for future needs, and the Expo module convention. It costs nothing: a native module already rules out Expo Go, so the dev client was mandatory either way.
 
-C'est le renversement le plus important de la carte. Toute la planification tenait pour acquis, depuis le ticket `02`, que la lib exigerait un background mode déclaré **et la justification à porter devant App Review** — présenté comme « le seul point non automatisable ». **Un PiP actif maintient à lui seul le processus et le thread JS vivants.**
+This is the most important reversal on the map. All the planning took for granted, from ticket `02` onwards, that the library would require a declared background mode **and the justification to defend before App Review** — presented as "the only non-automatable point". **An active PiP keeps the process and the JS thread alive all on its own.**
 
-### 4.3 Régimes d'échec — deux familles, séparées par nature
+### 4.3 Failure regimes — two families, separate in kind
 
-**Erreurs de développeur → échec bruyant et immédiat**, en dev comme en prod, avec un message qui nomme la cause *et* le correctif.
+**Developer errors → loud, immediate failure**, in dev as in production, with a message that names the cause *and* the fix.
 
-- Expo Go (un module natif y est interdit)
-- New Architecture désactivée
-- Hôte absent au moment d'un `start()`
-- Second hôte monté
-- Vue projetée sans superview
+- Expo Go (a native module is not allowed there)
+- New Architecture disabled
+- No host at the time of a `start()`
+- A second host mounted
+- Projected view with no superview
 - Config plugin absent
 
-Une New Arch désactivée ne se répare pas toute seule : la présenter comme une indisponibilité ordinaire enverrait le développeur chercher un bug d'environnement là où il a oublié une ligne.
+A disabled New Arch does not fix itself: presenting it as ordinary unavailability would send the developer hunting for an environment bug where they forgot a line.
 
-**Conditions d'environnement → jamais d'exception.** La lib expose un état lisible, l'app décide quoi montrer.
+**Environment conditions → never an exception.** The library exposes a readable state, the app decides what to show.
 
-- Simulateur — le PiP n'y fonctionne pas du tout
-- Un autre PiP déjà actif sur le système (un seul PiP sur tout l'OS)
-- Ancre hors viewport, de taille nulle ou masquée (§3.4)
-- `isPictureInPicturePossible` à faux pour toute autre raison
+- Simulator — PiP does not work there at all
+- Another PiP already active on the system (one PiP for the whole OS)
+- Anchor outside the viewport, of zero size, or hidden (§3.4)
+- `isPictureInPicturePossible` false for any other reason
 
-**Une condition réelle et non lisible, à documenter comme telle** : le réglage iOS « démarrage automatique du PiP » n'a **aucun read public** — grep sur tous les en-têtes AVKit du SDK 26.5, seul `canStartPictureInPictureAutomaticallyFromInline` existe et c'est un *write*. Elle ne se manifeste que par un démarrage automatique qui n'arrive pas, indistinguable d'autre chose.
+**A real condition that is not readable, to be documented as such**: the iOS "start PiP automatically" setting has **no public read** — grepped across every AVKit header in SDK 26.5, only `canStartPictureInPictureAutomaticallyFromInline` exists and it is a *write*. It shows up only as an automatic start that does not happen, indistinguishable from anything else.
 
-`isPossible` est observable en **KVO**, donc événementiel : la condition « projetable » est exposée en observable vivant, **sans sondage à payer**.
+`isPossible` is observable via **KVO**, therefore event-driven: the "projectable" condition is exposed as a live observable, **with no polling to pay for**.
 
-### 4.4 Suspension du processus — la limite à énoncer en prose
+### 4.4 Process suspension — the limit to state in prose
 
-À reprendre tel quel dans la doc publique :
+To be reused as is in the public documentation:
 
-> **Suspension du processus.** Quand le device est verrouillé, iOS suspend le processus de l'app une dizaine de secondes plus tard, fenêtre PiP ouverte ou non. La fenêtre reste alors affichée, **figée sur sa dernière image** ; le contenu cesse d'être mis à jour jusqu'au déverrouillage, où il reprend exactement où il s'était arrêté. Mesuré sur iPhone 17 Pro Max / iOS 26.5.2 : deux épisodes de 175 s et 180 s, aucun tick perdu à la reprise.
+> **Process suspension.** When the device is locked, iOS suspends the app's process some ten seconds later, PiP window open or not. The window then stays on screen, **frozen on its last frame**; the content stops updating until unlock, where it resumes exactly where it stopped. Measured on iPhone 17 Pro Max / iOS 26.5.2: two episodes of 175 s and 180 s, not one tick lost on resume.
 >
-> Aucune autre condition observée ne fige la fenêtre — ni l'écran éteint seul, ni la fenêtre rangée contre le bord, ni une app en plein écran par-dessus. **Observé, non garanti** : trois provocations de 3 min et 45 min déverrouillées, c'est une absence d'observation, pas une preuve d'impossibilité.
+> No other observed condition freezes the window — not the screen off on its own, not the window stashed against the edge, not another app full screen on top. **Observed, not guaranteed**: three provocations of 3 min and 45 min unlocked, which is an absence of observation, not proof of impossibility.
 >
-> Une app qui a besoin de détecter la condition s'abonne elle-même à `protectedDataWillBecomeUnavailableNotification` / `protectedDataDidBecomeAvailableNotification`. **Non vérifié sur device**, et silencieux sur un device sans code de déverrouillage.
+> An app that needs to detect the condition subscribes itself to `protectedDataWillBecomeUnavailableNotification` / `protectedDataDidBecomeAvailableNotification`. **Not verified on device**, and silent on a device with no passcode.
 
-**Vocabulaire, à tenir dans toute la doc** (ticket `15`) :
+**Vocabulary, to be held throughout the documentation** (ticket `15`):
 
-- **« processus suspendu »** — la cause, côté système.
-- **« fenêtre figée »** — l'effet, côté utilisateur.
-- **Ne jamais dire « suspended »** pour ce phénomène : `isPictureInPictureSuspended` est un terme d'AVKit qui ne désigne pas ça et qui est resté à 0 sur deux campagnes entières.
+- **"the process is suspended"** — the cause, on the system side.
+- **"the window freezes"** — the effect, on the user's side.
+- **Never say "suspended"** as the name of this phenomenon: `isPictureInPictureSuspended` is an AVKit term that does not mean this, and it stayed at 0 across two entire campaigns.
 
-**Pourquoi la lib n'expose rien** : le gel ne survient que device verrouillé, quand personne ne regarde, et la reprise est exacte. Une app qui veut resynchroniser une horloge au réveil le fait déjà avec `AppState`. Le mécanisme est public et tient en trois lignes d'`addObserver` que l'app écrit sans nous. Même arbitrage que le refus du mode headless.
+**Why the library exposes nothing**: the freeze only happens with the device locked, when nobody is watching, and the resume is exact. An app that wants to resynchronise a clock on wake already does it with `AppState`. The mechanism is public and fits in three lines of `addObserver` that the app writes without us. The same trade-off as refusing headless mode.
 
-### 4.5 Limites dures et connues
+### 4.5 Hard, known limits
 
-- **Le contenu n'est jamais interactif** dans la fenêtre (cité d'Apple, ticket `01`).
-- **Un seul PiP sur tout le système.**
-- **Device physique obligatoire** — `isPictureInPictureSupported()` est faux en simulateur.
-- **La fenêtre ne s'ouvre pas au premier plan** (§2.5).
+- **The content is never interactive** in the window (quoted from Apple, ticket `01`).
+- **One PiP for the whole system.**
+- **A physical device is mandatory** — `isPictureInPictureSupported()` is false on the simulator.
+- **The window does not open in the foreground** (§2.5).
 
-### 4.6 Exclusions de contenu — indicatives, pas faisant foi
+### 4.6 Content exclusions — indicative, not authoritative
 
-La lib ne porte pas la charge de la preuve sur les composants tiers. Documentées à titre indicatif :
+The library does not carry the burden of proof on third-party components. Documented as indications:
 
-- **`Modal` de React Native** se présente hors de l'arbre de vues.
-- **Géométrie héritée de la position d'origine** ([#1673](https://github.com/react-native-webrtc/react-native-webrtc/issues/1673)).
-- **Insets** sans objet une fois la vue sortie de l'arbre UIKit de l'app.
-- **Métal / Skia** : un développeur affirme que `CAMetalLayer` ne rend pas en arrière-plan, contrairement à `AVSampleBufferDisplayLayer`. Constat empirique crédible, mais **la source Apple qu'il invoque ne dit pas cela**. Hypothèse à tester, pas un fait.
+- **React Native's `Modal`** presents itself outside the view tree.
+- **Geometry inherited from the original position** ([#1673](https://github.com/react-native-webrtc/react-native-webrtc/issues/1673)).
+- **Insets** are moot once the view has left the app's UIKit tree.
+- **Metal / Skia**: a developer states that `CAMetalLayer` does not render in the background, unlike `AVSampleBufferDisplayLayer`. A credible empirical observation, but **the Apple source they cite does not say that**. A hypothesis to test, not a fact.
 
-### 4.7 `requestAnimationFrame` — la pathologie à documenter et probablement neutraliser
+### 4.7 `requestAnimationFrame` — the pathology to document and probably neutralise
 
-> **`rAF` n'est pas cadencé sur le vsync quand l'app est en arrière-plan : il reboucle aussi vite que le thread JS le permet — ~119 000 tours/s mesurés.**
+> **`rAF` is not paced by the vsync when the app is in the background: it loops as fast as the JS thread allows — ~119,000 turns/s measured.**
 
-C'est ce qui a produit les 87,4 % de CPU du bras M60 (ticket `11`), qui **ne sont pas le prix du 60 fps** : le même rendu natif à 60 fps sans boucle rAF coûte 2,5 %. La différence est entièrement une pathologie de la boucle d'animation JS.
+That is what produced arm M60's 87.4% CPU (ticket `11`), which **is not the price of 60 fps**: the same native rendering at 60 fps with no rAF loop costs 2.5%. The difference is entirely a pathology of the JS animation loop.
 
-**Ce chiffre ne doit pas entrer dans la doc comme coût du PiP.** Mais la lib doit avertir : une animation JS pilotée par `rAF` dans le contenu projeté brûle la batterie en arrière-plan.
+**This figure must not enter the documentation as the cost of PiP.** But the library does have to warn: a JS animation driven by `rAF` inside the projected content burns battery in the background.
 
-**Arbitrage rendu (ticket `11` du chantier lib) : la lib avertit, elle ne neutralise pas.** En `__DEV__` uniquement, et seulement pendant que la fenêtre est ouverte *et* l'app en arrière-plan, elle compte les programmations de `rAF` et avertit une fois au-delà de toute cadence d'écran plausible, en nommant Reanimated comme sortie.
+**Decision made (ticket `11` of the library work): the library warns, it does not neutralise.** In `__DEV__` only, and only while the window is open *and* the app is in the background, it counts `rAF` schedulings and warns once past any plausible screen rate, naming Reanimated as the way out.
 
-Le motif, et non le seul verdict :
+The reasoning, and not just the verdict:
 
-- **La lib ouvre la trappe** — sans une fenêtre PiP, le thread JS serait gelé et la pathologie inatteignable. Elle doit donc un signal au développeur qui tombe dedans.
-- **Recadencer était défendable** : `rAF` promet « un rappel par image affichée », et l'arrière-plan rompt cette promesse. Mais il aurait fallu patcher un global de l'app hôte, pour tout son code et pas seulement pour le contenu projeté — une intervention que la lib ne possède pas.
-- **Faiblesse assumée** : l'avertissement se lit dans la LogBox au retour au premier plan, pas au moment où la boucle brûle. C'est le prix de ne pas intervenir.
+- **The library opens the trapdoor** — without a PiP window the JS thread would be frozen and the pathology unreachable. So it owes a signal to the developer who falls in.
+- **Re-pacing was defensible**: `rAF` promises "one callback per displayed frame", and the background breaks that promise. But it would have meant patching a global belonging to the host app, for all of its code and not only for the projected content — an intervention the library does not own.
+- **Accepted weakness**: the warning is read in the LogBox on return to the foreground, not at the moment the loop is burning. That is the price of not intervening.
 
-### 4.8 Versions cibles
+### 4.8 Target versions
 
 | | |
 |---|---|
-| **Plancher supporté** | **Expo SDK 57 / RN 0.86 / iOS 16.4** |
-| **Plage prouvée** | iOS 26.5.2, iPhone 17 Pro Max, **un seul device** |
+| **Supported floor** | **Expo SDK 57 / RN 0.86 / iOS 16.4** |
+| **Proven range** | iOS 26.5.2, iPhone 17 Pro Max, **a single device** |
 
-Deux planchers distincts, à énoncer distinctement.
+Two distinct floors, to be stated distinctly.
 
-- **iOS 16.4** est imposé par Expo SDK 57, pas par nous : `AVPictureInPictureVideoCallViewController` est iOS 15+. **La lib n'ajoute aucune contrainte iOS propre.**
-- **La New Architecture n'apparaît pas comme prérequis** : React Native l'impose lui-même (`fabric_enabled = true` en dur, « is not supported anymore since React Native 0.82 » dans `react_native_pods.rb:481`).
-- **Aucun chemin Paper à écrire.** Descendre à SDK 52+ était l'alternative sérieuse — audience nettement plus large — mais `RCTViewComponentView` a bougé entre 0.76 et 0.86 et toute vérification exige un device physique par combinaison.
+- **iOS 16.4** is imposed by Expo SDK 57, not by us: `AVPictureInPictureVideoCallViewController` is iOS 15+. **The library adds no iOS constraint of its own.**
+- **The New Architecture does not appear as a prerequisite**: React Native imposes it itself (`fabric_enabled = true` hard-coded, "is not supported anymore since React Native 0.82" in `react_native_pods.rb:481`).
+- **No Paper path to write.** Going down to SDK 52+ was the serious alternative — a distinctly larger audience — but `RCTViewComponentView` moved between 0.76 and 0.86 and any verification requires a physical device per combination.
 
-### 4.9 Relevés de performance — observations datées, jamais des engagements
+### 4.9 Performance measurements — dated observations, never commitments
 
-**Statut, arrêté au contrat `06`** : ces chiffres entrent dans la doc avec matériel, OS et date, et **pas comme un contrat**. La lib ne promet ni fréquence de rafraîchissement, ni budget batterie, ni durée maximale — ils dépendent surtout du contenu de l'utilisateur et de son device.
+**Status, settled at contract `06`**: these figures enter the documentation with hardware, OS and date, and **not as a contract**. The library promises no refresh rate, no battery budget and no maximum duration — they depend above all on the user's content and their device.
 
-iPhone 17 Pro Max / iOS 26.5.2, build **Release**, aucun mode d'arrière-plan, aucune session audio (ticket `11`) :
+iPhone 17 Pro Max / iOS 26.5.2, **Release** build, no background mode, no audio session (ticket `11`):
 
-| bras | régime | arrière-plan | CPU | ticks perdus |
+| arm | regime | background | CPU | ticks lost |
 |---|---|---|---|---|
-| référence | premier plan, fenêtre fermée | — | 3,9 % | — |
-| M1 | contenu à 1 Hz | 278 s | 4,1 % | 0 / 280 |
-| M60N | natif 60 fps, JS au repos | 152 s | **2,5 %** | 0 / 155 |
-| FT | 1 Hz + appel FaceTime + apps lourdes | 301 s | 2,0 % | 0 / 306 |
-| **heure** | 1 Hz, usage normal du téléphone | **3 645 s** | 1,8 % | **0 / 3 398** |
+| reference | foreground, window closed | — | 3.9% | — |
+| M1 | content at 1 Hz | 278 s | 4.1% | 0 / 280 |
+| M60N | native 60 fps, JS idle | 152 s | **2.5%** | 0 / 155 |
+| FT | 1 Hz + FaceTime call + heavy apps | 301 s | 2.0% | 0 / 306 |
+| **hour** | 1 Hz, ordinary phone use | **3,645 s** | 1.8% | **0 / 3,398** |
 
-- **Une fenêtre ouverte en arrière-plan coûte ~2 % de CPU**, quel que soit le régime du contenu — **moins que la même app au repos au premier plan** (3,9 %), la composition partant au compositeur système.
-- **iOS accorde le plein 60 Hz à la fenêtre, sans throttling**, pour une couche UIKit arbitraire. Médiane 60,0 images/s sur plusieurs milliers d'échantillons de chaque bras.
-- **Tenue : 1 h 00 min 45 s**, 3 398 ticks sans un numéro sauté, état thermique `nominal` du début à la fin, **indifférente à la pression mémoire** (Photos, Safari, Plans 3D et appareil photo ouverts pendant la course).
-- **Aucune régression FaceTime.** Appel entrant pendant que la fenêtre tournait : elle reste active pendant la sonnerie, se range sur le côté à la prise d'appel, revient d'elle-même au raccroché. Le [fil 792440](https://developer.apple.com/forums/thread/792440) ne se reproduit pas.
-- **Aucune limite mémoire à annoncer.** Les 32 MB/h relevés au ticket `11` étaient ceux de la sonde : le témoin fenêtre fermée au premier plan donne 0,92 MB/min contre 0,85 fenêtre ouverte (ticket `13`). **La pente n'est pas une propriété du PiP.**
+- **An open window in the background costs ~2% CPU**, whatever the content's regime — **less than the same app idle in the foreground** (3.9%), the compositing going to the system compositor.
+- **iOS grants the window the full 60 Hz, with no throttling**, for an arbitrary UIKit layer. Median 60.0 frames/s across several thousand samples on each arm.
+- **Endurance: 1 h 00 min 45 s**, 3,398 ticks without a single skipped number, thermal state `nominal` from start to finish, **indifferent to memory pressure** (Photos, Safari, Maps in 3D and the camera all open during the run).
+- **No FaceTime regression.** Incoming call while the window was running: it stays active during the ring, moves aside when the call is answered, comes back on its own when it ends. [Thread 792440](https://developer.apple.com/forums/thread/792440) does not reproduce.
+- **No memory limit to announce.** The 32 MB/h measured in ticket `11` was the probe's: the control with the window closed in the foreground gives 0.92 MB/min against 0.85 with the window open (ticket `13`). **The slope is not a property of PiP.**
 
-**Le seul chiffre spectaculaire est un artefact** et ne doit pas être publié : voir §4.7.
+**The only spectacular figure is an artefact** and must not be published: see §4.7.
 
-**Garantie de vivacité, qualifiée** : « un PiP actif maintient le processus et le thread JS vivants » devient **« tant que la fenêtre est effectivement rendue »**. La spec annonce que le contenu peut geler et reprendre, jamais qu'il est continu (§4.4).
+**Liveness guarantee, qualified**: "an active PiP keeps the process and the JS thread alive" becomes **"as long as the window is actually being rendered"**. The spec states that the content can freeze and resume, never that it is continuous (§4.4).
 
 ---
 
 ## 5. App Review
 
-### 5.1 Le risque est acceptable
+### 5.1 The risk is acceptable
 
-**Le PiP n'est nommé nulle part dans les App Store Review Guidelines.** Il n'existe aucune règle interdisant le PiP non-vidéo (ticket `04`).
+**PiP is named nowhere in the App Store Review Guidelines.** There is no rule forbidding non-video PiP (ticket `04`).
 
-L'alerte qui menaçait la destination — une source tierce classant « floating widgets, tickers, note overlays, game HUDs » parmi les motifs de rejet — **ne tient pas comme règle** : c'est une agence visio décrivant ce qu'elle observe « on video apps », sans citer Apple, et dont l'une des deux références de guideline (« 4.0 ») ne correspond à aucun texte publié.
+The alert that threatened the destination — a third-party source listing "floating widgets, tickers, note overlays, game HUDs" among rejection reasons — **does not hold as a rule**: it is a video-call agency describing what it observes "on video apps", without citing Apple, and one of whose two guideline references ("4.0") matches no published text.
 
-**Falsifiée par deux apps en vente**, remises à jour à deux jours d'intervalle en octobre 2025 :
+**Falsified by two apps on sale**, both updated two days apart in October 2025:
 
-- [Pop Out Timer Stopwatch Clock](https://apps.apple.com/us/app/pop-out-timer-stopwatch-clock/id1352722326) — littéralement un widget flottant, en ligne depuis 2018, à abonnement.
-- [Picture in Picture Notes](https://apps.apple.com/us/app/picture-in-picture-notes-pip/id1618652473) — littéralement un « note overlay ».
+- [Pop Out Timer Stopwatch Clock](https://apps.apple.com/us/app/pop-out-timer-stopwatch-clock/id1352722326) — literally a floating widget, on sale since 2018, on subscription.
+- [Picture in Picture Notes](https://apps.apple.com/us/app/picture-in-picture-notes-pip/id1618652473) — literally a "note overlay".
 
-Deux des quatre catégories déclarées rejetées sont donc à la vente.
+So two of the four categories declared rejected are on sale.
 
-### 5.2 Le vrai motif de rejet documenté ne s'applique pas à cette route
+### 5.2 The one documented rejection reason does not apply to this route
 
-Le motif reproduit à l'identique dans plusieurs cas de rejet est **déclarer `audio` sans produire de son** (guideline **2.5.4**, avec **2.5.1** en arrière-plan) :
+The reason reproduced identically across several rejection cases is **declaring `audio` without producing sound** (guideline **2.5.4**, with **2.5.1** in the background):
 
-> « declares support for audio in the UIBackgroundModes key […] but still did not include features that require persistent audio »
+> "declares support for audio in the UIBackgroundModes key […] but still did not include features that require persistent audio"
 
-**Ce risque — le plus lourd de toute la carte — s'effondre entièrement ici** : la lib ne déclare aucun background mode, n'active aucune session, ne prend pas Now Playing, ne coupe pas la musique de l'utilisateur. **Rien n'est déclaré, donc rien à défendre** (tickets `05` et `10`).
+**That risk — the heaviest on the whole map — collapses entirely here**: the library declares no background mode, activates no session, does not take Now Playing, does not cut the user's music. **Nothing is declared, so there is nothing to defend** (tickets `05` and `10`).
 
-À noter pour l'histoire : `UIPiPView`, l'implémentation de référence de l'écosystème, active une session `.playback` sans jamais jouer de son — soit exactement le motif de rejet. La route retenue n'en a pas besoin.
+Noted for the record: `UIPiPView`, the ecosystem's reference implementation, activates a `.playback` session without ever playing a sound — which is exactly the rejection reason. The chosen route does not need it.
 
-### 5.3 Ce que la lib documente
+### 5.3 What the library documents
 
-Une **note de risque honnête**, pas un modèle de texte App Store — il n'y a plus aucune déclaration à justifier au titre de 2.5.1 :
+An **honest risk note**, not an App Store template — there is no longer any declaration to justify under 2.5.1:
 
-> Aucune règle publiée n'interdit le PiP non-vidéo, et la lib ne déclare aucune capacité système. Le risque résiduel est **discrétionnaire** : sans texte opposable, un rejet « 4.0 Design » reste à l'appréciation du testeur. Deux apps faisant exactement cela sont en vente.
+> No published rule forbids non-video PiP, and the library declares no system capability. The residual risk is **discretionary**: with no text to point to, a "4.0 Design" rejection remains at the reviewer's discretion. Two apps doing exactly this are on sale.
 
-**Ce que la doc ne doit pas faciliter** : le PiP comme simple moyen de survie en arrière-plan — usage détourné visé par 2.5.1. C'est déjà refermé par l'API (pas de mode headless, pas de fenêtre invisible) autant que par la doc.
-
----
-
-## 6. Hors périmètre v1
-
-- **Android.** Repoussé explicitement, reviendra comme chantier distinct.
-- **iPad multi-fenêtres et visionOS.**
-- **Le mode « projection immédiate » / one-shot** — AVKit ne l'exprime pas (§2.5).
-- **`willStart` / `willStop`**, `onSuspend` / `onResume`, tout mode headless (§3.7).
-- **Les flux visio / WebRTC comme cas d'usage prioritaire** — déjà couverts par les SDK WebRTC.
-- **La rastérisation (route B)** — sans objet, les vues UIKit s'affichent.
-- **Toute matrice de versions au-delà de SDK 57 / iOS 16.4** (§4.8).
+**What the documentation must not make easier**: PiP as a mere means of surviving in the background — the misuse targeted by 2.5.1. That is already closed off by the API (no headless mode, no invisible window) as much as by the documentation.
 
 ---
 
-## 7. Notes d'implémentation
+## 6. Out of scope for v1
 
-### 7.1 Pièges d'intégration Expo, payés sur le prototype
+- **Android.** Explicitly deferred, will come back as a separate piece of work.
+- **iPad multi-window and visionOS.**
+- **The "project immediately" / one-shot mode** — AVKit does not express it (§2.5).
+- **`willStart` / `willStop`**, `onSuspend` / `onResume`, any headless mode (§3.7).
+- **Video-call / WebRTC streams as a priority use case** — already covered by the WebRTC SDKs.
+- **Rasterisation (route B)** — moot, UIKit views do display.
+- **Any version matrix beyond SDK 57 / iOS 16.4** (§4.8).
 
-- **`expo run:ios` ne relance pas `pod install` quand on ajoute un module local.** Aucune dépendance du `package.json` ne bouge, donc l'autolinking ne voit jamais `modules/<nom>` : le build réussit et l'app lève `Cannot find native module` à l'exécution. Lancer `pod install` à la main après `create-expo-module --local`. Piège coûteux parce qu'il ne produit **aucune erreur de compilation**.
-- **`AVPictureInPictureControllerContentSource` s'importe en Swift sous `AVPictureInPictureController.ContentSource`.** La transposition littérale depuis l'Obj-C de `PIPController.m` ne compile pas.
-- **Xcode 16 place le code applicatif dans `<app>.debug.dylib`**, pas dans l'exécutable principal (89 Ko). Chercher un symbole avec `nm` sur le binaire principal donne un faux négatif.
+---
 
-### 7.2 Stratégie de test
+## 7. Implementation notes
 
-**Ce qui est couvert, c'est le registre des garanties de mécanisme** (§4.1) — la lib ne répond plus du contenu.
+### 7.1 Expo integration traps, paid for on the prototype
 
-- **Device physique obligatoire.** Le PiP ne fonctionne pas du tout sur simulateur. Ce qui reste couvrable en CI est à spécifier.
-- **La suite de mécanisme tourne en Debug**, parce que **l'assertion Fabric est l'oracle** : en Debug une violation plante avec un message qui nomme les deux vues, en Release elle se vide en silence.
-- **Trace fichier sur le device**, tirée par `devicectl copy from` — elle survit à la perte du réseau et à une app bloquée. Marqueurs JS et natifs dans le même fichier, dépouillement hors ligne.
+- **`expo run:ios` does not re-run `pod install` when a local module is added.** No dependency in `package.json` moves, so autolinking never sees `modules/<name>`: the build succeeds and the app throws `Cannot find native module` at runtime. Run `pod install` by hand after `create-expo-module --local`. An expensive trap precisely because it produces **no compilation error**.
+- **`AVPictureInPictureControllerContentSource` imports in Swift as `AVPictureInPictureController.ContentSource`.** The literal transposition from `PIPController.m`'s Obj-C does not compile.
+- **Xcode 16 puts application code in `<app>.debug.dylib`**, not in the main executable (89 KB). Looking for a symbol with `nm` on the main binary gives a false negative.
 
-### 7.3 Règles de harnais, payées cher, à ne pas repayer
+### 7.2 Test strategy
 
-Quatre règles de méthode que cette carte a établies au prix de conclusions retirées :
+**What is covered is the register of mechanism guarantees** (§4.1) — the library no longer answers for the content.
 
-1. **Un instrument ne doit pas contaminer sa propre mesure.** Un échantillonneur posé sur le run loop principal a été affamé par la saturation qu'il devait mesurer et s'est tu en laissant une trace d'apparence normale — un faux négatif parfait. Un beacon HTTP a été soupçonné à tort de la pente mémoire qu'il mesurait.
-2. **Le geste de l'opérateur ne doit pas pouvoir changer la variable mesurée.** L'ancre vivait dans un `ScrollView` et atteindre les boutons la sortait du viewport, c'est-à-dire la variable : deux courses ont mesuré « hors écran » en croyant mesurer « à l'écran ».
-3. **Aucune séquence à étapes ne peut être pilotée par un `setTimeout` JS** — il gèle avec le processus, exactement dans le cas que ces courses instruisent. Piloter par des appuis.
-4. **Borner toute mesure au domaine de validité de son canal.** Quitter le Wi-Fi arrête une trace HTTP net et **imite parfaitement un blocage** — les deux flux cessent à la même seconde. Une mesure vidéo a de même été censurée par la fin du média, pas par une suspension.
+- **A physical device is mandatory.** PiP does not work at all on the simulator. What remains coverable in CI is to be specified.
+- **The mechanism suite runs in Debug**, because **the Fabric assertion is the oracle**: in Debug a violation crashes with a message naming both views, in Release it empties silently.
+- **A file trace on the device**, pulled with `devicectl copy from` — it survives losing the network and a hung app. JS and native markers in the same file, analysed offline.
 
-Dette connue du harnais du prototype : **il fuit ~0,9 MB/min au repos, au premier plan, fenêtre fermée**, cause non identifiée. Sans effet sur la spec, mais toute mesure mémoire future exige de le réparer d'abord.
+### 7.3 Harness rules, paid for dearly, not to be paid for again
+
+Four methodological rules this map established at the cost of withdrawn conclusions:
+
+1. **An instrument must not contaminate its own measurement.** A sampler placed on the main run loop was starved by the very saturation it was meant to measure and fell silent while leaving a normal-looking trace — a perfect false negative. An HTTP beacon was wrongly suspected of the memory slope it was measuring.
+2. **The operator's gesture must not be able to change the variable being measured.** The anchor lived in a `ScrollView` and reaching the buttons took it out of the viewport, that is, out of the variable: two runs measured "off screen" while believing they measured "on screen".
+3. **No step-based sequence can be driven by a JS `setTimeout`** — it freezes along with the process, in exactly the case these runs instrument. Drive by taps.
+4. **Bound every measurement to its channel's domain of validity.** Leaving Wi-Fi stops an HTTP trace dead and **imitates a hang perfectly** — both streams cease on the same second. A video measurement was likewise censored by the end of the media, not by a suspension.
+
+Known debt in the prototype's harness: **it leaks ~0.9 MB/min at idle, in the foreground, window closed**, cause unidentified. No effect on the spec, but any future memory measurement requires fixing it first.
 
 ---
 
 ## 8. Provenance
 
-Carte Wayfinder : [`.scratch/pip-ios/map.md`](.scratch/pip-ios/map.md). Seize tickets fermés, quatre campagnes device, un prototype jetable ([`experiments/video-pip-probe/`](experiments/video-pip-probe)).
+Wayfinder map: [`.scratch/pip-ios/map.md`](.scratch/pip-ios/map.md). Sixteen closed tickets, four device campaigns, one throwaway prototype ([`experiments/video-pip-probe/`](experiments/video-pip-probe)).
 
-Cinq conclusions ont été **retirées** en chemin, et la spec ne porte que ce qui a survécu :
+Five conclusions were **withdrawn** along the way, and the spec carries only what survived:
 
-| Conclusion retirée | Par |
+| Withdrawn conclusion | By |
 |---|---|
-| « 5 s puis suspension du thread JS, aucune échappatoire RN » (`02`) | `05` — un PiP actif maintient processus et thread JS |
-| « Le contenu vivant exige une session audio réellement active » (`04`) | `05` — AVKit ne s'approprie pas la session sur cette route |
-| « Le bras A falsifie l'amendement `04` » (`09`) | Deux observations device — AVKit avait activé la session |
-| « Premier plan et PiP sont mutuellement exclusifs » (`12`) | `14` — c'était le tap sur la fenêtre |
-| « 32 MB/h de dérive mémoire » (`11`) | `13` — c'était la pente de la sonde |
+| "5 s then JS thread suspension, no escape hatch in RN" (`02`) | `05` — an active PiP keeps the process and the JS thread alive |
+| "Live content requires a genuinely active audio session" (`04`) | `05` — AVKit does not appropriate the session on this route |
+| "Arm A falsifies amendment `04`" (`09`) | Two device observations — AVKit had activated the session |
+| "Foreground and PiP are mutually exclusive" (`12`) | `14` — it was the tap on the window |
+| "32 MB/h of memory drift" (`11`) | `13` — it was the probe's slope |
 
-Deux réserves générales sur toute la base de preuve : **un seul device, un seul OS**, et la plupart des campagnes en une seule session. Les chiffres sont des observations datées (§4.9).
+Two general caveats over the whole evidence base: **a single device, a single OS**, and most campaigns in a single session. The figures are dated observations (§4.9).

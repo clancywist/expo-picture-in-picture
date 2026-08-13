@@ -1,57 +1,57 @@
-// Dépouillement hors ligne d'une trace tirée du device. Le fichier fait foi : ce module ne parle
-// jamais au device, ne suppose aucun réseau, et rend un verdict avant de rendre des chiffres.
+// Offline analysis of a trace pulled off the device. The file is authoritative: this module never
+// talks to the device, assumes no network, and returns a verdict before it returns any numbers.
 
 const LINE = /^(\d+) (\d{2}:\d{2}:\d{2}\.\d{3}) +([\d.]+) ([nj]) (.*)$/;
 
-// Les trois instruments tournent à 1 Hz. Deux périodes manquées est le premier signal qui ne
-// s'explique pas par l'ordonnancement.
+// The three instruments run at 1 Hz. Two missed periods is the first signal that ordinary scheduling
+// does not explain.
 const SILENCE_SECONDS = 2.5;
 
-// Une seconde de dérive s'accumule en horlogerie ordinaire ; une minute est une veille.
+// A second of drift accumulates in ordinary timekeeping; a minute is sleep.
 const DRIFT_SECONDS = 2;
 
 const INSTRUMENTS = {
-  s: { label: 'échantillonneur (queue dédiée)', match: /^s\/n=(\d+)\// },
-  tick: { label: 'tick natif (run loop principal)', match: /^tick\/(\d+)$/ },
-  jstick: { label: 'tick JS (thread JS)', match: /^jstick\/(\d+)$/ },
+  s: { label: 'sampler (dedicated queue)', match: /^s\/n=(\d+)\// },
+  tick: { label: 'native tick (main run loop)', match: /^tick\/(\d+)$/ },
+  jstick: { label: 'JS tick (JS thread)', match: /^jstick\/(\d+)$/ },
 };
 
 const SILENCE_LABELS = {
-  'jstick,s,tick': 'processus suspendu, ou app tuée — aucun instrument n’a écrit',
-  s: 'INSTRUMENT AFFAMÉ — l’échantillonneur s’est tu pendant que les deux autres tenaient ; la mesure de cette fenêtre n’est pas fiable',
-  'jstick,tick': 'app bloquée — thread principal et thread JS muets, l’échantillonneur a tenu',
-  tick: 'thread principal bloqué',
-  jstick: 'thread JS bloqué',
+  'jstick,s,tick': 'process suspended, or app killed — no instrument wrote anything',
+  s: 'STARVED INSTRUMENT — the sampler fell silent while the other two held; the measurement over this window is not trustworthy',
+  'jstick,tick': 'app hung — main thread and JS thread mute, the sampler held',
+  tick: 'main thread blocked',
+  jstick: 'JS thread blocked',
 };
 
 const ANCHOR_FIELDS = ['awin', 'avis', 'ahid', 'aw', 'ah'];
 
-// L'échantillonneur écrit `awin=-1` quand il n'y a plus d'hôte du tout, `awin=0` quand l'hôte est
-// là mais hors fenêtre. Les deux ne se valent pas : le second est une ancre qui a bougé, le premier
-// une ancre qui n'existe plus.
+// The sampler writes `awin=-1` when there is no host at all, `awin=0` when the host is there but
+// outside its window. The two are not equivalent: the second is an anchor that moved, the first an
+// anchor that no longer exists.
 const NO_ANCHOR = -1;
 
-// Le sous-arbre projeté se marque lui-même à chaque rendu. Il ne rejoint pas les trois instruments
-// ci-dessus : eux mesurent la machine et se recoupent entre eux, celui-ci mesure ce que l'app a
-// bien voulu instrumenter et son absence ne prouve rien.
-const CONTENT = /^content\/(\d+)\/enfants=(\d+)$/;
+// The projected subtree marks itself on every render. It does not join the three instruments above:
+// they measure the machine and cross-check one another, this one measures whatever the app chose to
+// instrument, and its absence proves nothing.
+const CONTENT = /^content\/(\d+)\/children=(\d+)$/;
 
-const PROJECTED = /^pip\/projection\/idx=\d+\//;
-const RESTORE_REQUESTED = /^pip\/restauration\/demandee$/;
-const RESTITUTION = /^pip\/restitution\/idx=(\d+)$/;
-const ORPHANED = /^pip\/restitution\/PARENT-ABSENT$/;
+const PROJECTED = /^pip\/projected\/idx=\d+\//;
+const RESTORE_REQUESTED = /^pip\/restore\/requested$/;
+const RESTORED = /^pip\/restored\/idx=(\d+)$/;
+const ORPHANED = /^pip\/restored\/PARENT-GONE$/;
 const DID_START = /^pip\/didStart$/;
 const DID_STOP = /^pip\/didStop$/;
-const HOST_UNMOUNTED = /^view\/willMove\/de=.+\/vers=nil$/;
-// L'armement **abouti**, et lui seul : le marqueur de l'armement refusé ne s'en distingue
-// aujourd'hui que par une lettre (`pip/arm/`), et corriger cette coquille suffirait sinon à faire
-// borner un désarmement par un armement qui n'a jamais eu lieu.
-const ARMED = /^pip\/arme\/slot=/;
-const DISARMED = /^pip\/desarme$/;
+const HOST_UNMOUNTED = /^view\/willMove\/from=.+\/to=nil$/;
+// The **successful** arming, and it alone: the marker for a refused arming differs from it today by a
+// single letter (`pip/arm/`), and fixing that near-collision would otherwise be enough to have a
+// disarming bounded by an arming that never happened.
+const ARMED = /^pip\/armed\/slot=/;
+const DISARMED = /^pip\/disarmed$/;
 const BACKGROUND = /^app\/background$/;
 
-const STATE_PUBLISHED = /^pip\/etat\//;
-const STATE_READ = /^etat\/js\//;
+const STATE_PUBLISHED = /^pip\/state\//;
+const STATE_READ = /^state\/js\//;
 
 function parseTrace(text) {
   const events = [];
@@ -118,8 +118,9 @@ function skippedNumbers(series) {
   return skipped;
 }
 
-// La série est bornée aux deux bouts de la trace : un instrument qui meurt sans jamais revenir ne
-// laisse aucun écart entre deux relevés, et c'est le silence le plus grave qui passerait inaperçu.
+// The series is bounded at both ends of the trace: an instrument that dies without ever coming back
+// leaves no gap between two readings, and that is the gravest silence of all — the one that would go
+// unnoticed.
 function gaps(series, bounds) {
   if (!series.length) return [];
   const points = [bounds.start, ...series, bounds.end];
@@ -139,10 +140,9 @@ function gaps(series, bounds) {
   return found;
 }
 
-// Fusionne les trous de tous les instruments en fenêtres de silence, chacune étiquetée par
-// l'ensemble exact des instruments muets. C'est ce recoupement qui démasque un échantillonneur
-// affamé : muet seul pendant que les deux autres tiennent, il laisserait sans lui une trace
-// d'apparence normale — un faux négatif parfait.
+// Merges every instrument's gaps into silence windows, each labelled by the exact set of instruments
+// that went mute. That cross-check is what exposes a starved sampler: mute on its own while the other
+// two held, it would otherwise leave a normal-looking trace — a perfect false negative.
 function silenceWindows(instruments, samples) {
   const all = [];
   for (const [name, data] of Object.entries(instruments)) {
@@ -166,9 +166,9 @@ function silenceWindows(instruments, samples) {
 
   return windows.map((window) => {
     const names = [...window.names].sort();
-    // La condition machine au bord du silence vaut mieux que le témoignage de l'opérateur : écran
-    // éteint, device verrouillé et scène en arrière-plan sont les candidats au gel, et ils se
-    // lisent ici ou nulle part.
+    // The machine's condition at the edge of the silence beats the operator's testimony: screen off,
+    // device locked and scene backgrounded are the candidates for a freeze, and they are readable here
+    // or nowhere.
     const last = [...samples].reverse().find((sample) => sample.mono <= window.from);
     return {
       from: window.from,
@@ -178,7 +178,7 @@ function silenceWindows(instruments, samples) {
       seconds: window.to - window.from,
       instruments: names,
       environment: last ? last.data : null,
-      label: SILENCE_LABELS[names.join(',')] ?? `silence de : ${names.join(', ')}`,
+      label: SILENCE_LABELS[names.join(',')] ?? `silence from: ${names.join(', ')}`,
     };
   });
 }
@@ -202,12 +202,12 @@ function projection(events) {
   };
 }
 
-// La vie de la fenêtre, épisode par épisode, depuis l'instant où la vue quitte l'arbre de l'app.
+// The window's life, episode by episode, from the instant the view leaves the app's tree.
 //
-// **Cet instant est aussi celui où l'ancre disparaît** — l'hôte projeté *est* la vue source de
-// l'auto-inline. Un épisode est donc, tel quel, la mesure de la garantie 5 : la fenêtre a tenu tout
-// ce temps sans ancre. Et sa fin dit la garantie 3 : la vue est revenue, ou elle est restée
-// orpheline dans un contrôleur fermé.
+// **That instant is also the one where the anchor disappears** — the projected host *is* the
+// auto-inline source view. An episode is therefore, as it stands, the measurement of guarantee 5: the
+// window held all that time with no anchor. And its end says guarantee 3: the view came back, or it
+// was left orphaned in a closed controller.
 function windowEpisodes(events, bounds) {
   const episodes = [];
 
@@ -229,19 +229,19 @@ function windowEpisodes(events, bounds) {
     if (RESTORE_REQUESTED.test(event.msg)) episode.restoreRequested = true;
     if (ORPHANED.test(event.msg)) episode.orphaned = true;
     if (DID_STOP.test(event.msg)) episode.to = event.mono;
-    const restored = RESTITUTION.exec(event.msg);
+    const restored = RESTORED.exec(event.msg);
     if (restored) episode.restoredAt = Number(restored[1]);
 
-    // **Le démontage de l'hôte fenêtre ouverte — la garantie 4.** Il n'a pas d'état à lui : ce qui
-    // le juge est celui de l'épisode à cet instant précis, la vue était-elle déjà rentrée ? D'où sa
-    // place ici plutôt que dans une seconde traversée, qui aurait dû reconstruire le même état pour
-    // répondre à la même question.
+    // **Unmounting the host with the window open — guarantee 4.** It has no state of its own: what
+    // judges it is the episode's state at that precise instant, had the view already come home? Hence
+    // its place here rather than in a second pass, which would have had to rebuild the same state to
+    // answer the same question.
     if (episode.to === null && HOST_UNMOUNTED.test(event.msg)) {
       episode.unmounts.push({
         wall: event.wall,
         restoredAt: episode.restoredAt,
-        // Une trace qui s'arrête sur le démontage est la signature du crash : il emporte le
-        // processus, et donc les lignes qui auraient suivi.
+        // A trace that stops on the unmount is the signature of the crash: it takes the process with
+        // it, and therefore the lines that would have followed.
         survived: index < events.length - 1,
       });
     }
@@ -254,17 +254,16 @@ function windowEpisodes(events, bounds) {
   }));
 }
 
-// Ce qu'un désarmement doit défaire est l'abonnement, pas la fenêtre : un armement rouvre la fenêtre
-// à **chaque** passage en arrière-plan et survit à une fermeture demandée par l'utilisateur. Une
-// fenêtre qui se ferme au désarmement ne prouve donc rien du tout — la mesure est la sortie
-// suivante, et elle seule.
+// What a disarming has to undo is the subscription, not the window: one arming reopens the window on
+// **every** backgrounding and survives a close requested by the user. A window that closes on
+// disarming therefore proves nothing at all — the measurement is the next backgrounding, and it alone.
 //
-// Chaque désarmement est borné au réarmement qui le suit : une course qui réarme pour enchaîner un
-// second cycle rouvrira la fenêtre, et c'est son objet.
+// Every disarming is bounded by the rearming that follows it: a run that rearms to chain a second cycle
+// will reopen the window, and that is its purpose.
 //
-// **L'ouverture se compte dans toute la fenêtre, jamais après la balise `background`** : `didStart`
-// précède cette balise de 0,18 à 0,23 s, la fenêtre s'ouvrant *pendant* la transition. Une
-// réouverture se lirait donc comme antérieure à la sortie qui l'a causée.
+// **An opening counts anywhere in the window, never only after the `background` marker**: `didStart`
+// precedes that marker by 0.18 to 0.23 s, the window opening *during* the transition. A reopening
+// would therefore read as earlier than the backgrounding that caused it.
 function disarmEpisodes(events) {
   const episodes = [];
 
@@ -283,14 +282,13 @@ function disarmEpisodes(events) {
   return episodes;
 }
 
-// Ce qui se juge n'est pas qu'AVKit ait changé d'état — c'est que **l'arbre React l'ait appris**.
-// Chaque publication est donc confrontée aux lectures marquées pendant qu'elle était l'état en
-// vigueur, c'est-à-dire jusqu'à la publication suivante.
+// What is judged is not that AVKit changed state — it is that **the React tree learned about it**.
+// Every publication is therefore matched against the reads marked while it was the state in force,
+// that is, up to the next publication.
 //
-// **Une publication qu'aucune lecture ne couvre n'est pas une faute tant qu'une autre lui succède**
-// : React coalesce en un seul rendu deux publications tombées dans le même tick JS. Ce qui est une
-// faute, c'est de rester en arrière — lire autre chose que l'état en vigueur, ou ne jamais lire le
-// dernier.
+// **A publication no read covers is not a fault as long as another one follows it**: React coalesces
+// into a single render two publications that fell in the same JS tick. What is a fault is staying
+// behind — reading something other than the state in force, or never reading the last one.
 function stateChanges(events) {
   const published = [];
   const read = [];
@@ -343,12 +341,12 @@ function runSegments(events) {
   return runs;
 }
 
-// Règle 2 : les commandes de course ne doivent jamais déplacer l'ancre. Un changement de sa
-// géométrie pendant une course invalide la course, il ne s'annote pas en note de bas de page.
+// Harness rule 2: a run's commands must never move the anchor. A change in its geometry during a run
+// invalidates the run; it does not get annotated in a footnote.
 //
-// Seule la **disparition** de l'ancre est exclue de la comparaison : elle n'est pas un déplacement
-// mais un démontage, et c'est la garantie 4 qui en juge. Une ancre qui existe et quitte sa fenêtre
-// reste une violation de la règle 2, et se lit ici.
+// Only the anchor **disappearing** is excluded from the comparison: that is not a move but an unmount,
+// and guarantee 4 is what judges it. An anchor that exists and leaves its window is still a violation
+// of rule 2, and is read here.
 function anchorChanges(samples, runs) {
   const changes = [];
   const inRun = (mono) => runs.some((run) => mono >= run.from && mono <= run.to);
@@ -415,7 +413,7 @@ function regime(run, samples) {
 function analyse(text) {
   const { events, malformed } = parseTrace(text);
   if (!events.length) {
-    throw new Error('trace vide ou illisible : aucune ligne au format attendu');
+    throw new Error('empty or unreadable trace: no line in the expected format');
   }
 
   const first = events[0];
@@ -462,17 +460,17 @@ function analyse(text) {
       drift,
       sleptDetail:
         drift > DRIFT_SECONDS
-          ? `la montre a avancé de ${drift.toFixed(0)} s de plus que l’horloge monotone : ` +
-            'le device a été mis en veille, ou le processus suspendu, pendant cet écart'
+          ? `the wall clock advanced ${drift.toFixed(0)} s more than the monotonic clock: ` +
+            'the device went to sleep, or the process was suspended, over that gap'
           : null,
     },
     closed: {
       ok: closedByRun || closedByTrace,
       detail:
         closedByRun || closedByTrace
-          ? `dernière ligne : ${last.msg}`
-          : 'la trace s’arrête sans marqueur de fin — app tuée, app bloquée, ou fichier tiré ' +
-            'pendant la course : ces trois cas ne se distinguent pas ici',
+          ? `last line: ${last.msg}`
+          : 'the trace stops with no end marker — app killed, app hung, or file pulled mid-run: ' +
+            'these three cases are indistinguishable here',
     },
     runs,
     instruments,
@@ -502,31 +500,31 @@ const ok = (yes) => (yes ? '✓' : '✗');
 const num = (value, digits = 1) =>
   value === null || value === undefined ? '—' : value.toFixed(digits);
 
-function sectionCourse(report) {
+function sectionRun(report) {
   const lines = [
-    '=== course ===',
-    '  canal        fichier local sur le device — la perte du réseau ne l’affecte pas',
+    '=== run ===',
+    '  channel      local file on the device — losing the network does not affect it',
   ];
-  if (report.header) lines.push(`  ouverture    ${report.header.replace('trace/open/', '')}`);
-  lines.push(`  montre       ${report.span.firstWall} → ${report.span.lastWall}`);
+  if (report.header) lines.push(`  opened       ${report.header.replace('trace/open/', '')}`);
+  lines.push(`  wall clock   ${report.span.firstWall} → ${report.span.lastWall}`);
   lines.push(
-    `  durée        ${num(report.span.monoSeconds, 0)} s monotones, ` +
-      `${num(report.span.wallSeconds, 0)} s de montre`
+    `  duration     ${num(report.span.monoSeconds, 0)} s monotonic, ` +
+      `${num(report.span.wallSeconds, 0)} s wall clock`
   );
-  lines.push(`  lignes       ${report.file.lines}${report.file.malformed ? ` (+${report.file.malformed} illisibles)` : ''}`);
+  lines.push(`  lines        ${report.file.lines}${report.file.malformed ? ` (+${report.file.malformed} unreadable)` : ''}`);
   for (const run of report.runs) {
-    lines.push(`  course       « ${run.label} » ${num(run.from, 0)} → ${num(run.to, 0)} s${run.ended ? '' : ' (jamais close)'}`);
+    lines.push(`  run          "${run.label}" ${num(run.from, 0)} → ${num(run.to, 0)} s${run.ended ? '' : ' (never closed)'}`);
   }
   return lines;
 }
 
-function verdictIntegrite(report) {
+function verdictIntegrity(report) {
   const lines = [
     `  ${ok(report.closed.ok)} ${report.closed.detail}`,
     `  ${ok(report.file.sequenceHoles.length === 0)} ` +
       (report.file.sequenceHoles.length
-        ? `${report.file.sequenceHoles.length} trou(s) dans les numéros de ligne — des écritures ont été perdues`
-        : 'aucune ligne perdue : les numéros de ligne se suivent'),
+        ? `${report.file.sequenceHoles.length} hole(s) in the line numbers — writes were lost`
+        : 'no line lost: the line numbers follow on'),
   ];
   if (report.span.sleptDetail) lines.push(`  ! ${report.span.sleptDetail}`);
   return lines;
@@ -535,178 +533,173 @@ function verdictIntegrite(report) {
 function verdictInstruments(report) {
   return Object.entries(report.instruments).map(([name, data]) =>
     data.observed
-      ? `  ${ok(data.skipped.length === 0)} ${name} — ${data.label} : ${data.observed} relevés, ` +
+      ? `  ${ok(data.skipped.length === 0)} ${name} — ${data.label}: ${data.observed} readings, ` +
         `${data.first} → ${data.last}` +
-        (data.skipped.length ? `, ${data.skipped.length} numéro(s) sauté(s) : ${data.skipped.slice(0, 12).join(', ')}` : ', aucun numéro sauté')
-      : `  ✗ ${name} — ${data.label} : aucun relevé, instrument absent de la trace`
+        (data.skipped.length ? `, ${data.skipped.length} number(s) skipped: ${data.skipped.slice(0, 12).join(', ')}` : ', no number skipped')
+      : `  ✗ ${name} — ${data.label}: no reading, instrument absent from the trace`
   );
 }
 
-function verdictSousArbre(report) {
+function verdictSubtree(report) {
   const projected = report.projection;
   if (!projected.observed) {
     return [
-      '  ! sous-arbre projeté jamais relevé — le contenu de la course ne s’est pas marqué, ' +
-        'rien ici ne dit s’il a rendu',
+      '  ! projected subtree never recorded — the run’s content did not mark itself, nothing here ' +
+        'says whether it rendered',
     ];
   }
   return [
-    `  ${ok(projected.skipped.length === 0)} sous-arbre projeté : ${projected.observed} rendus, ` +
+    `  ${ok(projected.skipped.length === 0)} projected subtree: ${projected.observed} renders, ` +
       `${projected.first} → ${projected.last}` +
       (projected.skipped.length
-        ? `, ${projected.skipped.length} rendu(s) sauté(s) : ${projected.skipped.slice(0, 12).join(', ')}`
-        : ', aucun rendu sauté'),
+        ? `, ${projected.skipped.length} render(s) skipped: ${projected.skipped.slice(0, 12).join(', ')}`
+        : ', no render skipped'),
     projected.childCounts.length > 1
-      ? `  ✓ enfants montés et démontés pendant la course : ${projected.childCounts.join(', ')}`
-      : `  ! enfants toujours ${projected.childCounts[0]} — la structure du sous-arbre n’a pas ` +
-        'bougé, le remontage d’enfants n’a pas été exercé',
+      ? `  ✓ children mounted and unmounted during the run: ${projected.childCounts.join(', ')}`
+      : `  ! children always ${projected.childCounts[0]} — the subtree’s structure did not move, ` +
+        'remounting children was not exercised',
   ];
 }
 
-function fermeture(episode, sansAncre) {
+function closing(episode, withoutAnchor) {
   if (episode.unmounts.length) {
-    return `  ✓ fenêtre tenue ${sansAncre}, fermée par le démontage de l’hôte`;
+    return `  ✓ window held ${withoutAnchor}, closed by the host unmounting`;
   }
-  if (episode.restoreRequested) return `  ✓ fenêtre tenue ${sansAncre}, fermée sur demande de retour`;
-  return `  ✗ fenêtre tenue ${sansAncre}, puis fermée seule — personne n’a demandé à revenir`;
+  if (episode.restoreRequested) return `  ✓ window held ${withoutAnchor}, closed on a restore request`;
+  return `  ✗ window held ${withoutAnchor}, then closed on its own — nobody asked to come back`;
 }
 
-function verdictFenetre(report) {
+function verdictWindow(report) {
   if (!report.window.length) {
-    return ['  ! aucune projection dans cette trace — rien ici ne dit ce qu’est devenue la vue'];
+    return ['  ! no projection in this trace — nothing here says what became of the view'];
   }
 
   return report.window.flatMap((episode) => {
-    const sansAncre = `${num(episode.seconds, 0)} s sans ancre dans l’arbre de l’app`;
-    if (episode.open) return [`  ✓ fenêtre encore ouverte à la fin de la trace : ${sansAncre}`];
+    const withoutAnchor = `${num(episode.seconds, 0)} s with no anchor in the app’s tree`;
+    if (episode.open) return [`  ✓ window still open at the end of the trace: ${withoutAnchor}`];
     return [
-      fermeture(episode, sansAncre),
+      closing(episode, withoutAnchor),
       episode.restoredAt !== null
-        ? `  ✓ la vue est revenue à sa place, index ${episode.restoredAt}`
-        : '  ✗ la vue n’est pas revenue — orpheline dans un contrôleur fermé, arbre React troué' +
-          (episode.orphaned ? ' : son parent React avait disparu' : ''),
+        ? `  ✓ the view came back to its place, index ${episode.restoredAt}`
+        : '  ✗ the view did not come back — orphaned in a closed controller, React tree holed' +
+          (episode.orphaned ? ': its React parent had gone' : ''),
     ];
   });
 }
 
-function faute(unmount) {
+function fault(unmount) {
   if (unmount.restoredAt === null) {
     return (
-      `      ✗ ${unmount.wall} la vue n’était pas revenue à sa place au démontage — en Debug ` +
-      'l’assertion Fabric plante l’app ici, en Release la fenêtre se vide en silence'
+      `      ✗ ${unmount.wall} the view had not come back to its place at unmount time — in Debug ` +
+      'the Fabric assertion crashes the app here, in Release the window empties silently'
     );
   }
   if (!unmount.survived) {
     return (
-      `      ✗ ${unmount.wall} vue remise en place, puis la trace s’arrête sur ce démontage — ` +
-      'app tuée, app bloquée ou fichier tiré là : ces trois cas ne se distinguent pas ici'
+      `      ✗ ${unmount.wall} view put back, then the trace stops on this unmount — app killed, ` +
+      'app hung or file pulled right there: these three cases are indistinguishable here'
     );
   }
   return null;
 }
 
-// Les deux modes d'échec ne laissent pas la même trace, et c'est pour cela qu'ils se lisent
-// séparément :
+// The two failure modes do not leave the same trace, and that is why they are read separately:
 //
-// - **Release** — l'assertion est compilée hors du binaire, `removeFromSuperview` s'exécute, et le
-//   démontage s'écrit. Il porte alors sa faute avec lui : la vue n'était pas rentrée.
-// - **Debug** — l'assertion précède `removeFromSuperview` (`RCTViewComponentView.mm:184` puis
-//   `:202`) et emporte le processus **avant qu'aucune ligne de démontage ne soit écrite**. Sa
-//   signature n'est donc pas un démontage mal ordonné : c'est une trace qui s'arrête net, vue
-//   encore projetée. Un fichier tiré en cours de course fenêtre ouverte lui ressemble exactement,
-//   et rien ici ne les départage — l'oracle de ce bras-là est le crash lui-même, pas ce fichier.
-function verdictGarde(report) {
+// - **Release** — the assertion is compiled out of the binary, `removeFromSuperview` runs, and the
+//   unmount gets written. It then carries its fault with it: the view had not come home.
+// - **Debug** — the assertion precedes `removeFromSuperview` (`RCTViewComponentView.mm:184` then
+//   `:202`) and takes the process **before a single unmount line is written**. Its signature is
+//   therefore not a badly ordered unmount: it is a trace that stops dead, view still projected. A file
+//   pulled mid-run with the window open looks exactly like it, and nothing here tells them apart — the
+//   oracle for that arm is the crash itself, not this file.
+function verdictGuard(report) {
   const unmounts = report.window.flatMap((episode) => episode.unmounts);
-  const fautes = unmounts.map(faute).filter(Boolean);
+  const faults = unmounts.map(fault).filter(Boolean);
 
   const lines = unmounts.length
     ? [
-        `  ${ok(!fautes.length)} ${unmounts.length} démontage(s) de l’hôte sous fenêtre ouverte → ` +
-          `${unmounts.length - fautes.length} survie(s)`,
-        ...fautes,
+        `  ${ok(!faults.length)} ${unmounts.length} host unmount(s) with the window open → ` +
+          `${unmounts.length - faults.length} survival(s)`,
+        ...faults,
       ]
-    : [
-        '  ! l’hôte n’a jamais été démonté sous fenêtre ouverte — la garde de démontage n’a pas ' +
-          'été exercée',
-      ];
+    : ['  ! the host was never unmounted with the window open — the unmount guard was not exercised'];
 
   if (!report.closed.ok && report.window.some((episode) => episode.open)) {
     lines.push(
-      '  ! la trace s’arrête vue encore projetée — c’est la signature du démontage sans garde en ' +
-        'Debug, où l’assertion Fabric emporte le processus avant d’écrire la moindre ligne de ' +
-        'démontage. Un fichier tiré fenêtre ouverte lui ressemble : trancher sur le crash, pas ici'
+      '  ! the trace stops with the view still projected — that is the signature of an unguarded ' +
+        'unmount in Debug, where the Fabric assertion takes the process before writing a single ' +
+        'unmount line. A file pulled with the window open looks like it: settle it on the crash, not here'
     );
   }
 
   return lines;
 }
 
-function verdictDesarmement(report) {
+function verdictDisarming(report) {
   if (!report.disarm.length) {
-    return ['  ! aucun désarmement dans cette trace — rien ici ne dit qu’il défait l’armement'];
+    return ['  ! no disarming in this trace — nothing here says it undoes the arming'];
   }
 
-  const sorties = report.disarm.reduce((total, episode) => total + episode.backgrounds, 0);
-  const ouvertures = report.disarm.reduce((total, episode) => total + episode.starts, 0);
-  const desarmements = `${report.disarm.length} désarmement(s)`;
+  const backgroundings = report.disarm.reduce((total, episode) => total + episode.backgrounds, 0);
+  const openings = report.disarm.reduce((total, episode) => total + episode.starts, 0);
+  const disarmings = `${report.disarm.length} disarming(s)`;
 
-  if (ouvertures) {
+  if (openings) {
     return [
-      `  ✗ ${ouvertures} ouverture(s) après un désarmement — armer est un abonnement permanent, ` +
-        'et il n’a pas été défait : la fenêtre reviendra à chaque sortie',
+      `  ✗ ${openings} opening(s) after a disarming — arming is a permanent subscription, and it was ` +
+        'not undone: the window will come back on every backgrounding',
     ];
   }
 
-  // Un désarmement se juge un par un, et non sur la somme des sorties : un seul qui n'a pas été
-  // suivi d'un passage en arrière-plan n'a rien mesuré, et les cycles voisins ne répondent pas pour
-  // lui. La somme, elle, laisserait un cycle muet passer en vert derrière un cycle exercé.
-  const exerces = report.disarm.filter((episode) => episode.backgrounds > 0).length;
-  if (exerces < report.disarm.length) {
+  // A disarming is judged one at a time, and not on the sum of backgroundings: a single one that was
+  // not followed by a backgrounding measured nothing, and neighbouring cycles do not answer for it. The
+  // sum, for its part, would let a mute cycle pass green behind an exercised one.
+  const exercised = report.disarm.filter((episode) => episode.backgrounds > 0).length;
+  if (exercised < report.disarm.length) {
     return [
-      `  ! ${desarmements}, dont ${exerces} suivi(s) d’un passage en arrière-plan — les autres ` +
-        'n’ont rien mesuré, et la fermeture de la fenêtre, elle, ne prouve rien',
+      `  ! ${disarmings}, of which ${exercised} followed by a backgrounding — the others measured ` +
+        'nothing, and the window closing proves nothing by itself',
     ];
   }
 
-  return [`  ✓ ${desarmements}, puis ${sorties} passage(s) en arrière-plan sans aucune ouverture`];
+  return [`  ✓ ${disarmings}, then ${backgroundings} backgrounding(s) with no opening at all`];
 }
 
-function verdictEtat(report) {
+function verdictState(report) {
   const { published, read, stale, coalesced } = report.state;
 
   if (!published.length) {
-    return ['  ! l’état n’a jamais été publié — l’observable n’a pas été exercé'];
+    return ['  ! the state was never published — the observable was not exercised'];
   }
   if (!read.length) {
     return [
-      '  ! l’app n’a pas marqué l’état qu’elle lit — rien ici ne dit qu’il est arrivé jusqu’à ' +
-        'son arbre React',
+      '  ! the app did not mark the state it reads — nothing here says it reached its React tree',
     ];
   }
 
-  const etat = (publication) => `poss=${publication.poss}/act=${publication.act}`;
+  const state = (publication) => `poss=${publication.poss}/act=${publication.act}`;
 
   if (stale.length) {
     return [
-      `  ✗ ${published.length} publication(s) de l’état, ${stale.length} que l’app n’a jamais ` +
-        'lue(s) — l’état lu dans l’arbre React est en retard sur celui d’AVKit',
-      ...stale.slice(0, 12).map((publication) => `      ${publication.wall} ${etat(publication)}`),
+      `  ✗ ${published.length} state publication(s), ${stale.length} the app never read — the state ` +
+        'read in the React tree is behind AVKit’s',
+      ...stale.slice(0, 12).map((publication) => `      ${publication.wall} ${state(publication)}`),
     ];
   }
 
-  const rattrapees = coalesced.length
-    ? `, dont ${coalesced.length} rattrapée(s) par la suivante avant tout rendu`
+  const caughtUp = coalesced.length
+    ? `, of which ${coalesced.length} caught up by the next one before any render`
     : '';
 
   return [
-    `  ✓ état publié ${published.length} fois${rattrapees} et lu jusqu’au bout : ` +
-      published.slice(0, 12).map(etat).join(' → '),
+    `  ✓ state published ${published.length} times${caughtUp} and read all the way through: ` +
+      published.slice(0, 12).map(state).join(' → '),
   ];
 }
 
 function verdictSilences(report) {
   if (!report.silences.length) {
-    return ['  ✓ aucun silence : les trois instruments ont écrit sans interruption'];
+    return ['  ✓ no silence: the three instruments wrote without interruption'];
   }
 
   return report.silences.flatMap((silence) => {
@@ -716,73 +709,73 @@ function verdictSilences(report) {
     const env = silence.environment;
     if (env) {
       lines.push(
-        `      au bord : écran ${num(env.bright, 2)} · scène ${env.scene} · ` +
-          `données protégées ${env.pdata} · éco d’énergie ${env.lpm} · thermique ${env.therm}`
+        `      at the edge: screen ${num(env.bright, 2)} · scene ${env.scene} · ` +
+          `protected data ${env.pdata} · low power ${env.lpm} · thermal ${env.therm}`
       );
     }
     return lines;
   });
 }
 
-function verdictAncre(report) {
+function verdictAnchor(report) {
   if (!report.anchor.observed) {
-    return ['  ! ancre jamais relevée : aucun hôte monté, ou trace antérieure au relevé d’ancre'];
+    return ['  ! anchor never recorded: no host mounted, or trace older than anchor recording'];
   }
   if (!report.anchor.changes.length) {
-    return ['  ✓ l’ancre n’a pas bougé pendant les courses'];
+    return ['  ✓ the anchor did not move during the runs'];
   }
   return report.anchor.changes.map(
     (change) =>
-      `  ✗ ${change.wall} l’ancre a changé pendant une course : ${change.field} ` +
-      `${change.from} → ${change.to} — la course a mesuré autre chose que ce qu’elle croyait`
+      `  ✗ ${change.wall} the anchor changed during a run: ${change.field} ` +
+      `${change.from} → ${change.to} — the run measured something other than what it thought`
   );
 }
 
-function sectionEtapes(report) {
-  const lines = ['=== étapes (appuis) ==='];
-  if (!report.steps.length) lines.push('  aucun appui — la course n’a pas été pilotée depuis l’app');
+function sectionSteps(report) {
+  const lines = ['=== steps (taps) ==='];
+  if (!report.steps.length) lines.push('  no tap — the run was not driven from the app');
   for (const step of report.steps) lines.push(`  ${step.wall}  ${step.n}. ${step.name}`);
   return lines;
 }
 
 function sectionRegime(report) {
-  const lines = ['=== régime ==='];
+  const lines = ['=== regime ==='];
   for (const run of report.regimes) {
     if (!run.seconds) {
-      lines.push(`  « ${run.label} » — ${run.samples} échantillon(s), trop peu pour un régime`);
+      lines.push(`  "${run.label}" — ${run.samples} sample(s), too few for a regime`);
       continue;
     }
     lines.push(
-      `  « ${run.label} » ${run.samples} échantillons sur ${num(run.seconds, 0)} s\n` +
-        `      images     médiane ${num(run.fpsMedian)}/s, min ${num(run.fpsMin)}/s\n` +
-        `      CPU        ${num(run.cpuPercent)} % moyen, thermique ${run.thermal}\n` +
-        `      principal  latence max ${num(run.lagMaxMs, 0)} ms, ` +
-        `relevés UIKit vieillis de ${num(run.readingAgeMax)} s au pire\n` +
-        `      mémoire    ${num(run.memoryFrom)} → ${num(run.memoryTo)} MB, ` +
-        `pente ${num(run.memorySlopePerMinute, 2)} MB/min`
+      `  "${run.label}" ${run.samples} samples over ${num(run.seconds, 0)} s\n` +
+        `      frames     median ${num(run.fpsMedian)}/s, min ${num(run.fpsMin)}/s\n` +
+        `      CPU        ${num(run.cpuPercent)} % mean, thermal ${run.thermal}\n` +
+        `      main       max latency ${num(run.lagMaxMs, 0)} ms, ` +
+        `UIKit readings stale by up to ${num(run.readingAgeMax)} s\n` +
+        `      memory     ${num(run.memoryFrom)} → ${num(run.memoryTo)} MB, ` +
+        `slope ${num(run.memorySlopePerMinute, 2)} MB/min`
     );
   }
   return lines;
 }
 
-// Le verdict d'abord, les chiffres ensuite : chaque bloc est indépendant des autres et rend ses
-// lignes, pour qu'un ticket qui ajoute un verdict n'ait pas à traverser les six déjà là.
+// Verdict first, numbers second: each block is independent of the others and returns its own lines, so
+// that a ticket adding a verdict does not have to walk through the six already there.
 function formatReport(report) {
   return [
-    ...sectionCourse(report),
+    ...sectionRun(report),
     '',
     '=== verdict ===',
-    ...verdictIntegrite(report),
+    ...verdictIntegrity(report),
     ...verdictInstruments(report),
-    ...verdictSousArbre(report),
-    ...verdictFenetre(report),
-    ...verdictGarde(report),
-    ...verdictDesarmement(report),
-    ...verdictEtat(report),
+    ...verdictSubtree(report),
+    ...verdictWindow(report),
+    ...verdictGuard(report),
+    ...verdictDisarming(report),
+    ...verdictState(report),
     ...verdictSilences(report),
-    ...verdictAncre(report),
+    ...verdictAnchor(report),
     '',
-    ...sectionEtapes(report),
+    ...sectionSteps(report),
     '',
     ...sectionRegime(report),
   ].join('\n');

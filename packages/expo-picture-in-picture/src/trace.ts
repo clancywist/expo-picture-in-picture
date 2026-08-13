@@ -2,10 +2,10 @@ import { AppState, type NativeEventSubscription } from 'react-native';
 
 import ExpoPictureInPictureModule from './ExpoPictureInPictureModule';
 
-// Harnais de trace device — surface de mainteneur, hors du contrat public de la lib. Elle sert à
-// prouver les garanties de mécanisme sur device, où aucun test automatisé ne peut aller.
+// Device trace harness — maintainer surface, outside the library's public contract. It exists to
+// prove the mechanism guarantees on device, where no automated test can go.
 //
-// Rien ici ne tourne tant que `enable()` n'a pas été appelé.
+// Nothing here runs until `enable()` has been called.
 
 let heartbeat: ReturnType<typeof setInterval> | null = null;
 let appStateSubscription: NativeEventSubscription | null = null;
@@ -16,12 +16,12 @@ async function mark(message: string): Promise<void> {
 }
 
 /**
- * Ouvre le fichier de trace sur le device et démarre les trois instruments.
+ * Opens the trace file on the device and starts the three instruments.
  *
- * Le battement JS est un `setInterval`, et c'est **le seul emploi légitime d'un timer JS dans ce
- * harnais** : ici son gel *est* la mesure — il dit que le thread JS s'est tu. Piloter une séquence
- * d'étapes avec le même timer serait l'erreur inverse, puisqu'il gèle avec le processus, dans le
- * cas exact que ces courses instruisent. Les étapes se pilotent par appuis, via {@link tap}.
+ * The JS heartbeat is a `setInterval`, and this is **the only legitimate use of a JS timer in this
+ * harness**: here its freezing *is* the measurement — it says the JS thread has gone quiet. Driving a
+ * sequence of steps with the same timer would be the opposite mistake, since it freezes along with the
+ * process, in the exact case these runs instrument. Steps are driven by taps, via {@link tap}.
  */
 async function enable(): Promise<string> {
   const path = await ExpoPictureInPictureModule.traceEnable();
@@ -57,7 +57,7 @@ async function reset(): Promise<void> {
   await ExpoPictureInPictureModule.traceReset();
 }
 
-/** Marque un appui de l'opérateur. Seuls ces marqueurs comptent comme étapes au dépouillement. */
+/** Marks an operator tap. Only these markers count as steps in the analysis. */
 async function tap(name: string): Promise<void> {
   await ExpoPictureInPictureModule.traceTap(name);
 }

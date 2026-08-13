@@ -26,8 +26,8 @@ jest.mock('../src/usePictureInPicture', () => ({
 const IDLE: PipState = { isSupported: true, isPossible: true, isActive: false };
 const PROJECTING: PipState = { isSupported: true, isPossible: true, isActive: true };
 
-// Le temps est piloté : la sonde juge un débit, et un débit lu sur l'horloge réelle ferait dépendre
-// le verdict de la vitesse de la machine qui exécute la suite.
+// Time is driven here: the probe judges a rate, and a rate read off the real clock would make the
+// verdict depend on the speed of the machine running the suite.
 let now = 0;
 
 let scheduled: (() => void)[];
@@ -60,7 +60,7 @@ function project(): void {
   publishAppState('background');
 }
 
-/** Une boucle qui reprogramme un rAF par tour, sur `seconds` secondes d'horloge. */
+/** A loop that schedules one rAF per turn, over `seconds` seconds of clock time. */
 function loop(calls: number, seconds: number): void {
   for (let n = 0; n < calls; n += 1) {
     now += (seconds * 1000) / calls;
@@ -68,8 +68,8 @@ function loop(calls: number, seconds: number): void {
   }
 }
 
-describe('sonde des boucles d’animation emballées', () => {
-  it('dénonce la boucle qui reboucle plus vite que n’importe quel écran', async () => {
+describe('runaway animation loop probe', () => {
+  it('calls out the loop that runs faster than any screen', async () => {
     await watch();
     project();
 
@@ -80,9 +80,9 @@ describe('sonde des boucles d’animation emballées', () => {
     expect(warnings[0]).toContain('react-native-reanimated');
   });
 
-  // 60 Hz, 120 Hz : une boucle cadencée n'est pas la pathologie, et la dénoncer apprendrait au
-  // développeur à ne plus lire les avertissements de cette lib.
-  it('laisse tranquille une boucle cadencée sur l’écran', async () => {
+  // 60 Hz, 120 Hz: a paced loop is not the pathology, and calling it out would teach the developer to
+  // stop reading this library's warnings.
+  it('leaves a screen-paced loop alone', async () => {
     await watch();
     project();
 
@@ -91,7 +91,7 @@ describe('sonde des boucles d’animation emballées', () => {
     expect(warnings).toHaveLength(0);
   });
 
-  it('n’avertit qu’une fois, quoi qu’il arrive ensuite', async () => {
+  it('warns only once, whatever happens next', async () => {
     await watch();
     project();
 
@@ -101,9 +101,9 @@ describe('sonde des boucles d’animation emballées', () => {
     expect(warnings).toHaveLength(1);
   });
 
-  // Au premier plan rAF est cadencé normalement : compter chacun de ses appels serait payer une
-  // sonde pour rien, et la fenêtre fermée il n'y a pas de thread JS vivant à surveiller.
-  it('ne compte rien tant que la fenêtre n’est pas ouverte en arrière-plan', async () => {
+  // In the foreground rAF is paced normally: counting every one of its calls would be paying for a
+  // probe for nothing, and with the window closed there is no live JS thread to watch.
+  it('counts nothing until the window is open in the background', async () => {
     const original = globalThis.requestAnimationFrame;
     await watch();
 
@@ -112,7 +112,7 @@ describe('sonde des boucles d’animation emballées', () => {
     expect(globalThis.requestAnimationFrame).toBe(original);
   });
 
-  it('rend son rAF à l’app quand la fenêtre se ferme', async () => {
+  it('gives its rAF back to the app when the window closes', async () => {
     const original = globalThis.requestAnimationFrame;
     await watch();
     project();
@@ -123,7 +123,7 @@ describe('sonde des boucles d’animation emballées', () => {
     expect(globalThis.requestAnimationFrame).toBe(original);
   });
 
-  it('rend son rAF à l’app au retour au premier plan', async () => {
+  it('gives its rAF back to the app on return to the foreground', async () => {
     const original = globalThis.requestAnimationFrame;
     await watch();
     project();
@@ -133,9 +133,9 @@ describe('sonde des boucles d’animation emballées', () => {
     expect(globalThis.requestAnimationFrame).toBe(original);
   });
 
-  // La sonde s'installe sur un global de l'app hôte : le seul mode d'échec qui compte ici est
-  // qu'elle y reste.
-  it('rend son rAF à l’app quand elle s’arrête', async () => {
+  // The probe installs itself on a global belonging to the host app: the only failure mode that matters
+  // here is that it stays there.
+  it('gives its rAF back to the app when it stops', async () => {
     const original = globalThis.requestAnimationFrame;
     const stop = await watch();
     project();
@@ -146,7 +146,7 @@ describe('sonde des boucles d’animation emballées', () => {
     expect(mockRemove).toHaveBeenCalled();
   });
 
-  it('laisse passer les rAF qu’elle compte', async () => {
+  it('lets through the rAF calls it counts', async () => {
     await watch();
     project();
     const callback = jest.fn();
@@ -157,10 +157,11 @@ describe('sonde des boucles d’animation emballées', () => {
     expect(callback).toHaveBeenCalled();
   });
 
-  // Une boucle déjà lancée tient sa propre référence vers la fonction du moment où elle a démarré,
-  // et rien ne l'oblige à relire le global à chaque tour. Elle continue donc d'appeler la sonde
-  // après sa dépose : celle-ci doit rester une passerelle, et non chercher un original rendu.
-  it('honore encore les rAF pris pendant qu’elle était posée', async () => {
+  // A loop already running holds its own reference to the function as it was when it started, and
+  // nothing obliges it to re-read the global on every turn. So it goes on calling the probe after the
+  // probe is removed: the probe must stay a pass-through, and not go looking for an original it gave
+  // back.
+  it('still honours rAF calls taken while it was installed', async () => {
     await watch();
     project();
     const patched = globalThis.requestAnimationFrame;
@@ -173,9 +174,9 @@ describe('sonde des boucles d’animation emballées', () => {
     expect(callback).toHaveBeenCalled();
   });
 
-  // Une fois l'avertissement donné, la sonde n'a plus rien à dire — et compter chaque appel d'une
-  // boucle à 119 000 tours/s n'est pas gratuit, fût-ce en dev.
-  it('se retire dès qu’elle a averti', async () => {
+  // Once the warning is out, the probe has nothing left to say — and counting every call of a loop
+  // running at 119,000 turns/s is not free, dev build or not.
+  it('removes itself as soon as it has warned', async () => {
     const original = globalThis.requestAnimationFrame;
     await watch();
     project();

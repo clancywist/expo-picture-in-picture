@@ -5,25 +5,25 @@ import { Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 
 const RUN = 'demo';
 
-// Assez pour que la fenêtre soit ouverte et stable avant le démontage, et pour que l'hôte soit
-// revenu avant le passage en arrière-plan suivant.
+// Enough for the window to be open and stable before the unmount, and for the host to be back before
+// the next backgrounding.
 const CYCLE_MS = 3000;
 
-const oui = (value: boolean) => (value ? 'oui' : 'non');
+const yesNo = (value: boolean) => (value ? 'yes' : 'no');
 
-// Les deux formes extrêmes du relevé, plus le ratio imposé qui doit prendre le pas sur elles.
-// **Les tailles sont données par leur ratio, jamais par leur échelle** : iOS ne retient que la
-// forme et choisit lui-même la taille de la fenêtre, donc une vignette de 100 × 250 prouve
-// exactement ce que 120 × 300 a prouvé — et laisse les commandes à portée sur un petit écran.
+// The two extreme shapes from the measurements, plus the imposed ratio that has to take precedence over
+// them. **Sizes are given by their ratio, never by their scale**: iOS keeps only the shape and picks the
+// window's size itself, so a 100 × 250 thumbnail proves exactly what 120 × 300 proved — and leaves the
+// commands within reach on a small screen.
 const SHAPES = [
-  { name: 'slot par défaut', shape: null, aspectRatio: undefined },
-  { name: 'barre plate', shape: { height: 72 }, aspectRatio: undefined },
-  { name: 'vignette haute', shape: { height: 250, width: 100 }, aspectRatio: undefined },
-  { name: 'ratio imposé', shape: null, aspectRatio: 2 },
+  { name: 'default slot', shape: null, aspectRatio: undefined },
+  { name: 'flat bar', shape: { height: 72 }, aspectRatio: undefined },
+  { name: 'tall thumbnail', shape: { height: 250, width: 100 }, aspectRatio: undefined },
+  { name: 'imposed ratio', shape: null, aspectRatio: 2 },
 ] as const;
 
-// Le contenu monte et démonte des enfants à chaque seconde parce que c'est le seul moyen de le
-// faire fenêtre ouverte, app en arrière-plan, là où aucun appui de l'opérateur ne peut aller.
+// The content mounts and unmounts children every second because that is the only way to do it with the
+// window open and the app in the background, where no tap from the operator can reach.
 function Ticker() {
   const [tick, setTick] = useState(0);
 
@@ -35,7 +35,7 @@ function Ticker() {
   const children = tick % 4;
 
   useEffect(() => {
-    void unstable_trace.mark(`content/${tick}/enfants=${children}`);
+    void unstable_trace.mark(`content/${tick}/children=${children}`);
   }, [tick, children]);
 
   return (
@@ -50,9 +50,9 @@ function Ticker() {
   );
 }
 
-// La sonde de la pathologie `rAF`, montée **dans le contenu projeté** — c'est là qu'elle compte.
-// Elle ne pilote aucune étape : elle *est* la variable mesurée, et son débit se lit dans la trace
-// tandis que la course voisine, sonde éteinte, donne le CPU du même rendu sans boucle.
+// The probe for the `rAF` pathology, mounted **inside the projected content** — that is where it counts.
+// It drives no step: it *is* the variable being measured, and its rate is read from the trace while the
+// neighbouring run, probe off, gives the CPU of the same rendering with no loop.
 function RafProbe() {
   useEffect(() => {
     let frames = 0;
@@ -96,8 +96,8 @@ function Command({
 
 export default function App() {
   const pip = usePictureInPicture();
-  const [journal, setJournal] = useState('trace éteinte');
-  const [route, setRoute] = useState<'accueil' | 'ailleurs'>('accueil');
+  const [journal, setJournal] = useState('trace off');
+  const [route, setRoute] = useState<'home' | 'elsewhere'>('home');
   const [hostMounted, setHostMounted] = useState(true);
   const [unmountArmed, setUnmountArmed] = useState(false);
   const [armingWithoutHost, setArmingWithoutHost] = useState(false);
@@ -106,99 +106,98 @@ export default function App() {
   const [rafProbe, setRafProbe] = useState(false);
   const shape = SHAPES[shapeIndex];
 
-  // Ce que l'app **lit** de l'état, et non ce que le natif publie : le dépouillement confronte les
-  // deux, et c'est de là que sort le verdict sur la chaîne KVO → événement → hook.
+  // What the app **reads** of the state, and not what the native side publishes: the analysis matches the
+  // two, and that is where the verdict on the KVO → event → hook chain comes from.
   useEffect(() => {
     void unstable_trace.mark(
-      `etat/js/poss=${pip.isPossible ? 1 : 0}/act=${pip.isActive ? 1 : 0}`
+      `state/js/poss=${pip.isPossible ? 1 : 0}/act=${pip.isActive ? 1 : 0}`
     );
   }, [pip]);
 
-  // L'hôte reste monté au-dessus de cet écran, sinon la course confondrait la garantie 5 avec le
-  // démontage de l'hôte, qui est une autre garantie.
+  // The host stays mounted above this screen, otherwise the run would confuse guarantee 5 with
+  // unmounting the host, which is a different guarantee.
   const navigate = () => {
-    const next = route === 'accueil' ? 'ailleurs' : 'accueil';
+    const next = route === 'home' ? 'elsewhere' : 'home';
     setRoute(next);
     void unstable_trace.tap(`route/${next}`);
   };
 
-  // Le geste que la course du désarmement mesure, et celui qui exerce l'armement impératif. Ce qui
-  // se juge n'est pas ce qu'il fait à l'écran — **rien**, l'app étant au premier plan, et c'est
-  // attendu — mais ce qui se produit, ou non, à la sortie suivante.
+  // The gesture the disarming run measures, and the one that exercises imperative arming. What is judged
+  // is not what it does on screen — **nothing**, the app being in the foreground, and that is expected —
+  // but what happens, or does not, on the next backgrounding.
   const togglePin = () => {
     const next = !pinned;
     setPinned(next);
     void (async () => {
-      await unstable_trace.tap(`epinglage/${next ? 'epingle' : 'depingle'}`);
+      await unstable_trace.tap(`pin/${next ? 'pinned' : 'unpinned'}`);
       try {
         await (next ? PictureInPicture.start() : PictureInPicture.stop());
       } catch (error) {
-        // Le préfixe compte : sans lui, une régression de cette course-ci se lirait comme une ligne
-        // de journal ordinaire. L'hôte a pu être démonté entre-temps — la commande 5 le fait
-        // pendant trois secondes —, mais rien ne dit que c'est la seule chose qui ait échoué.
-        setJournal(`échec : ${(error as Error).message}`);
+        // The prefix matters: without it, a regression in this very run would read as an ordinary journal
+        // line. The host may have been unmounted in the meantime — command 5 does that for three seconds
+        // — but nothing says that is the only thing that could have failed.
+        setJournal(`failed: ${(error as Error).message}`);
         return;
       }
       setJournal(
         next
-          ? 'épinglé — rien ne s’ouvre au premier plan, la sortie suivante ouvrira la fenêtre'
-          : 'dépinglé — repasser en arrière-plan : rien ne doit s’ouvrir'
+          ? 'pinned — nothing opens in the foreground, the next backgrounding will open the window'
+          : 'unpinned — go to the background again: nothing must open'
       );
     })();
   };
 
-  // La forme se change **fenêtre fermée** : le ratio est relu tant que la vue est chez l'app, et
-  // c'est l'ouverture suivante qui montre ce qu'iOS en a fait.
+  // The shape is changed **with the window closed**: the ratio is re-read while the view is with the app,
+  // and it is the next opening that shows what iOS made of it.
   const cycleShape = () => {
     const next = (shapeIndex + 1) % SHAPES.length;
     setShapeIndex(next);
-    void unstable_trace.tap(`forme/${next}`);
-    setJournal(`forme « ${SHAPES[next].name} » — ressortir pour voir la fenêtre la prendre`);
+    void unstable_trace.tap(`shape/${next}`);
+    setJournal(`shape "${SHAPES[next].name}" — background the app to see the window take it`);
   };
 
   const toggleRafProbe = () => {
     const next = !rafProbe;
     setRafProbe(next);
-    void unstable_trace.tap(`raf/${next ? 'allume' : 'eteint'}`);
+    void unstable_trace.tap(`raf/${next ? 'on' : 'off'}`);
     setJournal(
       next
-        ? 'boucle rAF allumée — sortir, laisser tourner, revenir : le CPU de cette course se compare à celui de la course sonde éteinte'
-        : 'boucle rAF éteinte — c’est la course de référence'
+        ? 'rAF loop on — background the app, let it run, come back: this run’s CPU is compared with the probe-off run’s'
+        : 'rAF loop off — this is the reference run'
     );
   };
 
   const toggleUnmount = () => {
     const next = !unmountArmed;
     setUnmountArmed(next);
-    void unstable_trace.tap(`demontage/${next ? 'arme' : 'desarme'}`);
+    void unstable_trace.tap(`unmount/${next ? 'armed' : 'disarmed'}`);
   };
 
-  // Démonter l'hôte fenêtre ouverte demande d'être en arrière-plan, là où **aucun appui de
-  // l'opérateur ne peut aller** : le geste s'arme avant de sortir de l'app, et c'est l'ouverture de
-  // la fenêtre qui le déclenche. Le timer ne pilote pas la course, il *est* le geste mesuré — s'il
-  // gèle, c'est que le PiP n'a pas tenu le processus, et le dépouillement le dira au lieu de le
-  // taire. L'hôte revient ensuite, sans quoi l'app n'aurait plus d'ancre à armer.
+  // Unmounting the host with the window open requires being in the background, where **no tap from the
+  // operator can reach**: the gesture is armed before leaving the app, and the window opening is what
+  // triggers it. The timer does not drive the run, it *is* the gesture being measured — if it freezes,
+  // then PiP did not hold the process, and the analysis will say so instead of keeping quiet. The host
+  // comes back afterwards, otherwise the app would have no anchor left to arm.
   const unmountHost = () => {
     setHostMounted(false);
-    setJournal('hôte démonté sous fenêtre ouverte — la garde a la main');
+    setJournal('host unmounted with the window open — the guard has the floor');
     setTimeout(() => {
       setHostMounted(true);
-      setJournal('hôte remonté — repasser en arrière-plan pour un autre démontage');
+      setJournal('host remounted — background the app again for another unmount');
     }, CYCLE_MS);
   };
 
-  // L'erreur de développeur la plus facile à commettre : armer alors que l'hôte n'est pas là. Elle
-  // se juge à l'écran, dans le journal — ce qui est mesuré est le message lui-même, qui doit nommer
-  // la cause et le correctif.
+  // The easiest developer error to make: arming while the host is not there. It is judged on screen, in
+  // the journal — what is measured is the message itself, which has to name the cause and the fix.
   const armWithoutHost = () => {
-    void unstable_trace.tap('armement/sans-hote');
+    void unstable_trace.tap('arm/without-host');
     setHostMounted(false);
     setArmingWithoutHost(true);
   };
 
-  // L'appel part d'un effet, et non du bouton : la transaction de démontage de Fabric est empilée
-  // sur la main queue pendant le commit, et `start()` n'y arrive qu'après. Armer depuis le bouton
-  // viserait un hôte que le natif tient encore.
+  // The call comes from an effect and not from the button: Fabric's unmount transaction is queued on the
+  // main queue during the commit, and `start()` only gets there afterwards. Arming from the button would
+  // target a host the native side still holds.
   useEffect(() => {
     if (!armingWithoutHost) return;
 
@@ -206,7 +205,7 @@ export default function App() {
     void (async () => {
       try {
         await PictureInPicture.start();
-        setJournal('armement sans hôte : la promesse a tenu — c’est le défaut que cherche la course');
+        setJournal('arming with no host: the promise held — that is the defect this run looks for');
       } catch (error) {
         setJournal((error as Error).message);
       }
@@ -218,25 +217,25 @@ export default function App() {
     void (async () => {
       const path = await unstable_trace.enable();
       await unstable_trace.reset();
-      await unstable_trace.tap('preparer');
+      await unstable_trace.tap('prepare');
       setJournal(path);
     })();
   };
 
   const startRun = () => {
     void (async () => {
-      await unstable_trace.tap('demarrer');
+      await unstable_trace.tap('start-run');
       await unstable_trace.startRun(RUN);
-      setJournal(`course « ${RUN} » ouverte — passer l’app en arrière-plan, puis revenir`);
+      setJournal(`run "${RUN}" open — background the app, then come back`);
     })();
   };
 
   const endRun = () => {
     void (async () => {
-      await unstable_trace.tap('terminer');
+      await unstable_trace.tap('end-run');
       await unstable_trace.endRun(RUN);
       await unstable_trace.disable();
-      setJournal('course close — tirer la trace : tools/pull-trace.sh');
+      setJournal('run closed — pull the trace: tools/pull-trace.sh');
     })();
   };
 
@@ -244,32 +243,32 @@ export default function App() {
     <SafeAreaView style={styles.screen}>
       <StatusBar style="light" />
 
-      {/* L'ancre est posée à un emplacement fixe et n'entre jamais dans une vue défilante :
-          atteindre une commande ne doit pas pouvoir déplacer la variable mesurée. Deux courses du
-          prototype ont mesuré « hors écran » en croyant mesurer « à l'écran » pour l'avoir oublié. */}
+      {/* The anchor sits at a fixed place and never goes inside a scrolling view: reaching a command must
+          not be able to move the variable being measured. Two of the prototype's runs measured "off
+          screen" while believing they measured "on screen" for having forgotten this. */}
       {hostMounted ? (
         <PictureInPicture
           autoEnter
           aspectRatio={shape.aspectRatio}
           placeholder={
             <View style={styles.placeholder}>
-              <Text style={styles.placeholderLabel}>Lecture dans la fenêtre flottante…</Text>
+              <Text style={styles.placeholderLabel}>Playing in the floating window…</Text>
             </View>
           }
           style={[styles.slot, shape.shape]}
           onStart={() => {
             void unstable_trace.mark('pip/onStart');
-            setJournal('fenêtre ouverte — le sous-arbre est projeté');
+            setJournal('window open — the subtree is projected');
             if (unmountArmed) setTimeout(unmountHost, CYCLE_MS);
           }}
           onStop={() => {
             void unstable_trace.mark('pip/onStop');
-            setJournal('fenêtre fermée — la vue est revenue à sa place');
+            setJournal('window closed — the view came back to its place');
           }}
           onRestoreRequested={async () => {
             await unstable_trace.mark('pip/onRestoreRequested');
-            setRoute('accueil');
-            setJournal('retour demandé — l’app a rangé son UI');
+            setRoute('home');
+            setJournal('restore requested — the app put its UI away');
           }}
         >
           <Ticker />
@@ -281,44 +280,44 @@ export default function App() {
 
       <View style={styles.readout}>
         <Text style={styles.state}>
-          {route === 'accueil'
-            ? `supporté ${oui(pip.isSupported)} · possible ${oui(pip.isPossible)} · actif ${oui(pip.isActive)}`
-            : 'écran « ailleurs »'}
+          {route === 'home'
+            ? `supported ${yesNo(pip.isSupported)} · possible ${yesNo(pip.isPossible)} · active ${yesNo(pip.isActive)}`
+            : '"elsewhere" screen'}
         </Text>
         <Text style={styles.reason}>
-          {route === 'accueil'
-            ? `${pip.unavailabilityReason ?? 'disponible'} · ${shape.name}`
-            : 'la fenêtre doit être restée ouverte'}
+          {route === 'home'
+            ? `${pip.unavailabilityReason ?? 'available'} · ${shape.name}`
+            : 'the window must have stayed open'}
         </Text>
       </View>
 
       <View style={styles.commands}>
-        <Command label="1 · préparer la trace" onPress={prepare} />
-        <Command label="2 · démarrer la course" onPress={startRun} />
-        <Command label="3 · terminer la course" onPress={endRun} />
+        <Command label="1 · prepare the trace" onPress={prepare} />
+        <Command label="2 · start the run" onPress={startRun} />
+        <Command label="3 · end the run" onPress={endRun} />
         <Command
-          label={route === 'accueil' ? '4 · naviguer ailleurs' : '4 · revenir à l’accueil'}
+          label={route === 'home' ? '4 · navigate elsewhere' : '4 · back to home'}
           onPress={navigate}
         />
         <Command
           label={
             unmountArmed
-              ? '5 · ne plus démonter l’hôte à l’ouverture'
-              : '5 · démonter l’hôte à l’ouverture'
+              ? '5 · stop unmounting the host on open'
+              : '5 · unmount the host on open'
           }
           onPress={toggleUnmount}
         />
         <Command
-          label={pinned ? '6 · dépingler' : '6 · épingler'}
+          label={pinned ? '6 · unpin' : '6 · pin'}
           onPress={togglePin}
           disabled={!pip.isSupported}
         />
-        <Command label="7 · changer la forme du slot" onPress={cycleShape} />
+        <Command label="7 · change the slot shape" onPress={cycleShape} />
         <Command
-          label={rafProbe ? '8 · éteindre la boucle rAF' : '8 · allumer la boucle rAF'}
+          label={rafProbe ? '8 · turn the rAF loop off' : '8 · turn the rAF loop on'}
           onPress={toggleRafProbe}
         />
-        <Command label="9 · armer sans hôte" onPress={armWithoutHost} />
+        <Command label="9 · arm with no host" onPress={armWithoutHost} />
       </View>
 
       <Text style={styles.journal}>{journal}</Text>

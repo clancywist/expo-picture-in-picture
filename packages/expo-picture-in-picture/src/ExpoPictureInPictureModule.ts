@@ -26,22 +26,22 @@ export type NativePictureInPictureModule = {
 };
 
 /**
- * **Expo Go et un module natif non lié se présentent au JS de la même façon** : le module n'est pas
- * là, et `Cannot find native module` ne nomme ni l'une ni l'autre cause. Les deux se réparent
- * pourtant différemment, d'où un message qui les sépare et donne le correctif de chacune.
+ * **Expo Go and an unlinked native module look identical from JS**: the module is not there, and
+ * `Cannot find native module` names neither cause. They are fixed differently, hence a message that
+ * separates them and gives the fix for each.
  *
- * L'échec est ici au premier import, et non retardé jusqu'au premier appel : plus rien de cette lib
- * ne fonctionne, et l'apprendre au montage vaut mieux que l'apprendre à l'ouverture d'une fenêtre.
+ * The failure is here at first import, not deferred to the first call: nothing in this library works
+ * any more, and learning that at mount time beats learning it when a window should have opened.
  */
 function requireModuleOrExplain(): NativePictureInPictureModule {
   try {
     return requireNativeModule<NativePictureInPictureModule>('ExpoPictureInPicture');
   } catch (cause) {
     throw new Error(
-      'expo-picture-in-picture n’a pas trouvé son module natif. La lib contient du code natif : ' +
-        'elle ne fonctionne pas dans Expo Go, il faut un dev client — `npx expo run:ios`. Si l’app ' +
-        'tourne déjà sur un dev client, c’est que le module n’y est pas lié : relancer ' +
-        '`expo prebuild --platform ios` puis `pod install`, et reconstruire.',
+      'expo-picture-in-picture could not find its native module. This library contains native ' +
+        'code: it does not work in Expo Go, it needs a dev client — `npx expo run:ios`. If the app ' +
+        'is already running on a dev client, then the module is not linked into it: run ' +
+        '`expo prebuild --platform ios` then `pod install`, and rebuild.',
       { cause }
     );
   }
