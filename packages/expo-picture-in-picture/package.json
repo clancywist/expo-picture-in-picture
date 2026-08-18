@@ -6,6 +6,14 @@
   "types": "src/index.ts",
   "author": "Clancy",
   "license": "MIT",
+  "homepage": "https://github.com/clancywist/expo-picture-in-picture#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/clancywist/expo-picture-in-picture.git"
+  },
+  "bugs": {
+    "url": "https://github.com/clancywist/expo-picture-in-picture/issues"
+  },
   "keywords": [
     "react-native",
     "expo",

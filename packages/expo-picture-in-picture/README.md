@@ -5,6 +5,14 @@ updating while the user is in another app, and the window floats above whatever 
 
 iOS only. Expo SDK 57 / React Native 0.86 or later, New Architecture, physical device.
 
+![The example app: a React Native counter in the app, then the same counter still counting in the
+Picture in Picture window over the home screen and another
+app.](https://raw.githubusercontent.com/clancywist/expo-picture-in-picture/main/docs/demo.gif)
+
+The counter above is a plain `<View>` with a `setInterval`. Nothing in that window is a video: the app
+leaves the foreground, and the same React subtree carries on rendering inside the floating window. The
+app that recorded it is in `example/`.
+
 ## Is this the right tool?
 
 **The competitor is not another PiP library, it is Live Activities**, and Live Activities wins wherever
