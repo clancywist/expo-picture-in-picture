@@ -81,6 +81,9 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   private var possibleObservation: NSKeyValueObservation?
   private var activeObservation: NSKeyValueObservation?
 
+  private var revivalTimer: Timer?
+  private var revivedViews = -1
+
   private let stateLock = NSLock()
   private var published = PipStateFlags(isPossible: false, isActive: false)
 
@@ -227,6 +230,8 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   private func disarm() {
     guard controller != nil else { return }
 
+    stopRevival()
+
     // The view goes home **before** the controller dies: `didStop` would no longer come for it, and
     // it would be left orphaned in a dead window. This path is idempotent, and this second caller is
     // the reason it has to stay that way.
@@ -285,6 +290,73 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     PipTrace.shared.log(
       "pip/state/poss=\(flags.isPossible ? 1 : 0)/act=\(flags.isActive ? 1 : 0)")
     onStateChange?(flags)
+  }
+
+  /// Re-arms renderers that switch themselves off when the app leaves the foreground.
+  ///
+  /// VLC's `VLCOpenGLES2VideoView` (VLC 3.0, `modules/video_output/ios.m`) sets `_appActive = NO` on
+  /// `willResignActive` and on `didEnterBackground`, and `makeCurrent:withGL:` then returns `NO`
+  /// straight away. That becomes `VLC_EGENERIC`, so `vout_display_opengl_Prepare` and
+  /// `vout_display_opengl_Display` are both skipped: **the frame is decoded and thrown away undrawn**.
+  /// The clock, the demuxer and the audio output are untouched, which is exactly the shape of the
+  /// symptom — a still picture over running sound. Projection causes none of it; the view is
+  /// defending itself against the rule on background GPU work, without knowing a PiP window is open.
+  ///
+  /// The gate is fed only by notifications, and the two "on" branches are plain assignments, so it
+  /// can be re-armed from outside. **Both are needed, in this order**: `willEnterForeground` restores
+  /// `_eaglEnabled`, which `didEnterBackground` cleared along with the GL context, and only
+  /// `didBecomeActive` puts `_appActive` back — the foreground branch deliberately does not.
+  ///
+  /// Sent to the projected subtree only, never posted app-wide: posting these for real would tell
+  /// React Native's `AppState`, and every other observer in the app, that a backgrounded app is
+  /// active.
+  ///
+  /// Repeating rather than one-shot, because the app's own `didEnterBackground` observer runs after
+  /// projection and would undo a single pass — and because a renderer created while backgrounded
+  /// needs the same treatment. VLC's initialiser returns `nil` outright in that case, so a player
+  /// started from inside the window has no video view at all; that one this cannot repair.
+  private func reviveBackgroundRenderers() {
+    guard let host else { return }
+
+    let selector = NSSelectorFromString("applicationStateChanged:")
+    let names: [Notification.Name] = [
+      UIApplication.willEnterForegroundNotification,
+      UIApplication.didBecomeActiveNotification
+    ]
+
+    var revived = 0
+    func walk(_ view: UIView) {
+      if view.responds(to: selector) {
+        for name in names {
+          view.perform(selector, with: NSNotification(name: name, object: nil))
+        }
+        revived += 1
+      }
+      view.subviews.forEach(walk)
+    }
+    walk(host)
+
+    guard revived != revivedViews else { return }
+    revivedViews = revived
+    PipTrace.shared.log("pip/revive/views=\(revived)")
+  }
+
+  private func startRevival() {
+    guard revivalTimer == nil else { return }
+    revivedViews = -1
+
+    // `.common` so it survives a scroll in whatever is on screen above the window.
+    let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+      self?.reviveBackgroundRenderers()
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    revivalTimer = timer
+    reviveBackgroundRenderers()
+  }
+
+  private func stopRevival() {
+    revivalTimer?.invalidate()
+    revivalTimer = nil
   }
 
   /// Moves the **component view itself** into the window, never its children — see
@@ -370,6 +442,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
     PipTrace.shared.log("pip/didStart")
     project()
+    startRevival()
     host?.onStart()
   }
 
@@ -406,6 +479,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   /// the one delegate every path goes through.
   func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
     PipTrace.shared.log("pip/didStop")
+    stopRevival()
     restoreProjectedView()
     host?.onStop()
   }
