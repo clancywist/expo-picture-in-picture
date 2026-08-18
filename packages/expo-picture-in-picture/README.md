@@ -117,8 +117,9 @@ promised to be continuous.
 proof on third-party components:
 
 - React Native's `Modal` presents itself outside the view tree.
-- Children keep the dimensions computed for their original geometry, not the window's. A fixed-size
-  host is the only case tested.
+- The subtree is **scaled to the window, not re-laid out for it**: nothing is cropped and nothing is
+  distorted, but a zoomed-up piece of text is a bitmap enlarged, not text redrawn bigger. A fixed-size
+  host is the only shape tested.
 - Safe-area insets are moot once the view has left your app's UIKit tree.
 - **Metal / Skia: a hypothesis to test, not a fact.** A developer states that `CAMetalLayer` does not
   render in the background; the Apple source they cite does not say that. Untested here.

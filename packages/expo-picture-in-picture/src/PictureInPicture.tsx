@@ -182,8 +182,11 @@ function Placeholder({ children }: { children: ReactNode }) {
  * when it sees one. Animating with `react-native-reanimated`, which does not go through the JS thread,
  * removes the loop.
  *
- * **Inherited caveat, unresolved**: children keep the dimensions computed for the original geometry,
- * not for the window's. A fixed-size host is the only case tested.
+ * **The content is scaled into the window, not re-laid out for it**: React Native computed the
+ * children against the slot's geometry and no layout pass can be run from the window, so the subtree
+ * is zoomed and centred, keeping its ratio. Nothing is cropped and nothing is distorted, but text
+ * enlarged this way is a bitmap stretched rather than text redrawn. A fixed-size host is the only
+ * shape tested.
  */
 function PictureInPictureHost({
   children,

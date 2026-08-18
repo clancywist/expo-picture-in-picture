@@ -78,7 +78,11 @@ Yoga keeps setting the projected view's frame from the original tree. Two correc
 - The projected view overrides `layoutSubviews` and realigns onto `projectionHost.bounds` while it is projected.
 - The host view on the PiP side (`FillHost`) realigns its subviews onto its `bounds` on every pass — necessary because it receives the projected view **before** any layout pass at all, while its bounds are still zero.
 
-**Inherited and unresolved limit**: children keep the dimensions computed for the original geometry, not for the window's. This is [react-native-webrtc#1673](https://github.com/react-native-webrtc/react-native-webrtc/issues/1673), still worked around and never addressed. Tested only on a fixed-size host.
+**The children's geometry: scaled, not re-laid out.** Children hold the frames Yoga computed against the app's geometry, and no shadow tree can be re-laid out from the native side — a view merely resized to the window shows the top-left corner of its content at full size. That is [react-native-webrtc#1673](https://github.com/react-native-webrtc/react-native-webrtc/issues/1673), worked around everywhere and never addressed.
+
+The host therefore **scales and centres** the subtree instead of resizing it (`PipProjection.swift:8-40`): the natural size is taken at insertion, and a uniform `CGAffineTransform` fits it inside the window keeping its ratio — bands on the sides when the shapes differ. The projected view goes home with its transform reset, otherwise `frame` would be read through the window's scale.
+
+Two consequences to state, and neither is a measurement: it is a zoom, not a layout pass, so text enlarged is text rasterised at its original size and stretched; and a fixed-size host remains the only shape tested. **Written from the mechanism, never run on device.**
 
 ### 2.4 Trigger — arm auto-inline, and nothing else
 
@@ -378,7 +382,7 @@ To be reused as is in the public documentation:
 The library does not carry the burden of proof on third-party components. Documented as indications:
 
 - **React Native's `Modal`** presents itself outside the view tree.
-- **Geometry inherited from the original position** ([#1673](https://github.com/react-native-webrtc/react-native-webrtc/issues/1673)).
+- **Geometry**: the subtree is scaled to the window, not re-laid out for it (§2.3).
 - **Insets** are moot once the view has left the app's UIKit tree.
 - **Metal / Skia**: a developer states that `CAMetalLayer` does not render in the background, unlike `AVSampleBufferDisplayLayer`. A credible empirical observation, but **the Apple source they cite does not say that**. A hypothesis to test, not a fact.
 

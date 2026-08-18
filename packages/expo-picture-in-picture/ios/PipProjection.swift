@@ -6,10 +6,35 @@ import UIKit
 /// frame set once at insertion time would stay at zero and the window would look empty. Hence the
 /// reframing on every pass rather than at insertion.
 final class PipProjectionHost: UIView {
+  /// The projected view's size in the app, taken before the window imposes its own.
+  ///
+  /// **Resizing the projected view is not enough, and that is the whole of
+  /// [#1673](https://github.com/react-native-webrtc/react-native-webrtc/issues/1673).** Its children
+  /// hold the frames Yoga computed against the app's geometry, and no shadow tree can be relaid out
+  /// from here — so a view merely resized to the window shows the top-left corner of its content at
+  /// full size. The subtree is therefore **scaled and centred** rather than resized, which needs the
+  /// size it was laid out against.
+  private var naturalSize: CGSize?
+
+  override func didAddSubview(_ subview: UIView) {
+    super.didAddSubview(subview)
+    naturalSize = subview.bounds.size
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
-    for subview in subviews where subview.frame != bounds {
-      subview.frame = bounds
+    guard bounds.width > 0, bounds.height > 0 else { return }
+
+    for subview in subviews {
+      let natural = naturalSize.map { $0.width > 0 && $0.height > 0 ? $0 : bounds.size } ?? bounds.size
+      let scale = min(bounds.width / natural.width, bounds.height / natural.height)
+
+      // Reset first: `bounds` is read through the current transform, so setting one over another
+      // compounds the scale on every pass.
+      subview.transform = .identity
+      subview.bounds = CGRect(origin: .zero, size: natural)
+      subview.transform = CGAffineTransform(scaleX: scale, y: scale)
+      subview.center = CGPoint(x: bounds.midX, y: bounds.midY)
     }
   }
 }
@@ -300,6 +325,10 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     // Fabric only sets the frame again when the shadow tree moves, and it has not moved: the
     // projection overwrote it on the native side, behind its back. Without restoring it here the
     // view comes home with the PiP window's dimensions, and the app's screen is not "intact".
+    //
+    // The transform goes first: `frame` is derived through it, so assigning one under the window's
+    // scale would land the view home at the window's size.
+    host.transform = .identity
     host.frame = projection.frame
 
     guard let parent = projection.parent else {

@@ -252,6 +252,12 @@ The two extreme shapes are there to prove the **absence of a clamp**, measured t
 prototype: 5.417 requested renders 5.429, and 0.400 renders 0.399. A window that came back towards a square
 on either one is the only failure this run can establish.
 
+**The same four shapes judge the scaling**, at no extra cost: the ticker must be **whole and centred** in
+every one of them, its digits legible, its dots on the same line. The failure this catches is the one the
+scaling exists to prevent — the counter cut off, only its top-left corner showing at full size — and, from
+the opposite mistake, a counter squashed or stretched out of shape. Bands of empty background on the sides
+are expected: the window's shape is not always the slot's, and the ratio is kept rather than filled.
+
 > **Changing the shape with the window open proves nothing**: the ratio is only re-read while the view is
 > with the app — projected, `bounds` is the PiP window's and not the slot's. It is the *next* opening that
 > carries the new shape.

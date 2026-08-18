@@ -32,6 +32,6 @@ ships empty of native content and a test fails if it starts writing anything.
 
 Content is never interactive in the window; one PiP for the whole system; a physical device is
 mandatory; the window never opens in the foreground; the process is suspended when the device is locked
-and the window then freezes on its last frame. Children keep the geometry of their original position —
-a fixed-size host is the only case tested. Details and their provenance in the README, per-symbol limits
+and the window then freezes on its last frame. The subtree is scaled to the window rather than re-laid
+out for it — a fixed-size host is the only shape tested. Details and their provenance in the README, per-symbol limits
 in the TSDoc.
