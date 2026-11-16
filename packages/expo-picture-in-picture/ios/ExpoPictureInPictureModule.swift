@@ -55,6 +55,10 @@ public class ExpoPictureInPictureModule: Module {
         view.autoEnter = autoEnter
       }
 
+      Prop("reviveBackgroundRenderers") { (view: ExpoPictureInPictureView, revive: Bool) in
+        view.reviveBackgroundRenderers = revive
+      }
+
       Prop("windowAspectRatio") { (view: ExpoPictureInPictureView, ratio: Double?) in
         view.windowAspectRatio = ratio.map { CGFloat($0) }
       }

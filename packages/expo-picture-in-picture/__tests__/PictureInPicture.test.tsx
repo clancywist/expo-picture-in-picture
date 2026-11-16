@@ -209,6 +209,18 @@ describe('window ratio', () => {
   });
 });
 
+// Off unless asked for: waking background renderers re-enables GPU work they disable on purpose, so an
+// app that projects ordinary views must never pay for it by default.
+describe('background renderer revival', () => {
+  it('is off when the app does not ask for it', async () => {
+    expect((await render({})).props.reviveBackgroundRenderers).toBe(false);
+  });
+
+  it('reaches the native side under the name the Swift reads', async () => {
+    expect((await render({ reviveBackgroundRenderers: true })).props.reviveBackgroundRenderers).toBe(true);
+  });
+});
+
 // The user tapped the window — there is no other way back. Answering the system is never the app's
 // job: what is checked here is that the library answers whatever the app does. Without an answer, iOS
 // does not close the window and the view stays orphaned outside the React tree.

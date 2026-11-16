@@ -36,6 +36,13 @@ public class ExpoPictureInPictureView: ExpoView {
     }
   }
 
+  /// Held by the projection, like the arming: there is one window, so there is one answer.
+  var reviveBackgroundRenderers = false {
+    didSet {
+      PipProjection.shared.revivesBackgroundRenderers = reviveBackgroundRenderers
+    }
+  }
+
   var windowAspectRatio: CGFloat? {
     didSet {
       guard windowAspectRatio != oldValue else { return }
@@ -53,9 +60,13 @@ public class ExpoPictureInPictureView: ExpoView {
 
   public override func layoutSubviews() {
     // Yoga keeps setting this view's frame from the original tree. While it is projected, the host on
-    // the window side has the last word.
-    if let projectionHost, frame != projectionHost.bounds {
-      frame = projectionHost.bounds
+    // the window side has the last word — and it speaks through bounds, centre and a scale transform
+    // (`PipProjectionHost.layoutSubviews`). Assigning `frame` here would be read through that scale:
+    // UIKit resizes the bounds behind the projection's back, the Yoga-placed children stay pinned to
+    // the top-left, and the picture sits off-centre in the window. Ask the window side to lay out
+    // again instead.
+    if let projectionHost {
+      projectionHost.setNeedsLayout()
     }
     super.layoutSubviews()
     armIfPossible()

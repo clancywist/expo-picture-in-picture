@@ -13,6 +13,7 @@ type NativeMessageHandler = (event: { nativeEvent: { message: string } }) => voi
 
 type NativeViewProps = Pick<PictureInPictureProps, 'children' | 'style'> & {
   autoEnter: boolean;
+  reviveBackgroundRenderers: boolean;
   windowAspectRatio?: number;
   onStart: NativeEventHandler;
   onStop: NativeEventHandler;
@@ -193,6 +194,7 @@ function PictureInPictureHost({
   style,
   autoEnter,
   aspectRatio,
+  reviveBackgroundRenderers,
   placeholder,
   onStart,
   onStop,
@@ -207,6 +209,7 @@ function PictureInPictureHost({
     <View style={style}>
       <NativeView
         autoEnter={autoEnter ?? false}
+        reviveBackgroundRenderers={reviveBackgroundRenderers ?? false}
         windowAspectRatio={aspectRatio}
         onStart={() => onStart?.()}
         onStop={() => onStop?.()}
