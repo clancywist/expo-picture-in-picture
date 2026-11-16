@@ -39,6 +39,7 @@ function EveryProp() {
     autoEnter: true,
     placeholder,
     aspectRatio,
+    reviveBackgroundRenderers: true,
     style,
     onStart: () => {},
     onStop: () => {},
