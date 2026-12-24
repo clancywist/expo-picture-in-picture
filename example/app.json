@@ -5,11 +5,10 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
-    "newArchEnabled": true,
     "platforms": ["ios"],
     "ios": {
       "bundleIdentifier": "com.clancywist.expopictureinpicture"
     },
-    "plugins": ["expo-picture-in-picture"]
+    "plugins": ["expo-picture-in-picture", "expo-status-bar"]
   }
 }
