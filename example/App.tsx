@@ -230,94 +230,97 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.screen}>
-      <StatusBar style="light" />
+      <View style={styles.content}>
+        <StatusBar style="light" />
 
-      {/* Kept outside any scroll view: scrolling would move the anchor during a run. */}
-      {hostMounted ? (
-        <PictureInPicture
-          autoEnter
-          aspectRatio={shape.aspectRatio}
-          placeholder={
-            <View style={styles.placeholder}>
-              <Text style={styles.placeholderLabel}>Playing in the floating window…</Text>
-            </View>
-          }
-          style={[styles.slot, shape.shape]}
-          onStart={() => {
-            void unstable_trace.mark('pip/onStart');
-            setJournal('window open — the subtree is projected');
-            if (unmountArmed) setTimeout(unmountHost, CYCLE_MS);
-          }}
-          onStop={() => {
-            void unstable_trace.mark('pip/onStop');
-            setJournal('window closed — the view came back to its place');
-          }}
-          onRestoreRequested={async () => {
-            await unstable_trace.mark('pip/onRestoreRequested');
-            setRoute('home');
-            setJournal('restore requested — the app put its UI away');
-          }}
-        >
-          <Ticker />
-          {rafProbe ? <RafProbe /> : null}
-        </PictureInPicture>
-      ) : (
-        <View style={[styles.slot, shape.shape]} />
-      )}
+        {/* Kept outside any scroll view: scrolling would move the anchor during a run. */}
+        {hostMounted ? (
+          <PictureInPicture
+            autoEnter
+            aspectRatio={shape.aspectRatio}
+            placeholder={
+              <View style={styles.placeholder}>
+                <Text style={styles.placeholderLabel}>Playing in the floating window…</Text>
+              </View>
+            }
+            style={[styles.slot, shape.shape]}
+            onStart={() => {
+              void unstable_trace.mark('pip/onStart');
+              setJournal('window open — the subtree is projected');
+              if (unmountArmed) setTimeout(unmountHost, CYCLE_MS);
+            }}
+            onStop={() => {
+              void unstable_trace.mark('pip/onStop');
+              setJournal('window closed — the view came back to its place');
+            }}
+            onRestoreRequested={async () => {
+              await unstable_trace.mark('pip/onRestoreRequested');
+              setRoute('home');
+              setJournal('restore requested — the app put its UI away');
+            }}
+          >
+            <Ticker />
+            {rafProbe ? <RafProbe /> : null}
+          </PictureInPicture>
+        ) : (
+          <View style={[styles.slot, shape.shape]} />
+        )}
 
-      <View style={styles.readout}>
-        <Text style={styles.state}>
-          {route === 'home'
-            ? `supported ${yesNo(pip.isSupported)} · possible ${yesNo(pip.isPossible)} · active ${yesNo(pip.isActive)}`
-            : '"elsewhere" screen'}
-        </Text>
-        <Text style={styles.reason}>
-          {route === 'home'
-            ? `${pip.unavailabilityReason ?? 'available'} · ${shape.name}`
-            : 'the window must have stayed open'}
-        </Text>
+        <View style={styles.readout}>
+          <Text style={styles.state}>
+            {route === 'home'
+              ? `supported ${yesNo(pip.isSupported)} · possible ${yesNo(pip.isPossible)} · active ${yesNo(pip.isActive)}`
+              : '"elsewhere" screen'}
+          </Text>
+          <Text style={styles.reason}>
+            {route === 'home'
+              ? `${pip.unavailabilityReason ?? 'available'} · ${shape.name}`
+              : 'the window must have stayed open'}
+          </Text>
+        </View>
+
+        <View style={styles.commands}>
+          <Command label="1 · prepare the trace" onPress={prepare} />
+          <Command label="2 · start the run" onPress={startRun} />
+          <Command label="3 · end the run" onPress={endRun} />
+          <Command
+            label={route === 'home' ? '4 · navigate elsewhere' : '4 · back to home'}
+            onPress={navigate}
+          />
+          <Command
+            label={
+              unmountArmed
+                ? '5 · stop unmounting the host on open'
+                : '5 · unmount the host on open'
+            }
+            onPress={toggleUnmount}
+          />
+          <Command
+            label={pinned ? '6 · unpin' : '6 · pin'}
+            onPress={togglePin}
+            disabled={!pip.isSupported}
+          />
+          <Command label="7 · change the slot shape" onPress={cycleShape} />
+          <Command
+            label={rafProbe ? '8 · turn the rAF loop off' : '8 · turn the rAF loop on'}
+            onPress={toggleRafProbe}
+          />
+          <Command label="9 · arm with no host" onPress={armWithoutHost} />
+          <Command
+            label={hostMounted ? '10 · remove the host' : '10 · put the host back'}
+            onPress={toggleHost}
+          />
+        </View>
+
+        <Text style={styles.journal}>{journal}</Text>
       </View>
-
-      <View style={styles.commands}>
-        <Command label="1 · prepare the trace" onPress={prepare} />
-        <Command label="2 · start the run" onPress={startRun} />
-        <Command label="3 · end the run" onPress={endRun} />
-        <Command
-          label={route === 'home' ? '4 · navigate elsewhere' : '4 · back to home'}
-          onPress={navigate}
-        />
-        <Command
-          label={
-            unmountArmed
-              ? '5 · stop unmounting the host on open'
-              : '5 · unmount the host on open'
-          }
-          onPress={toggleUnmount}
-        />
-        <Command
-          label={pinned ? '6 · unpin' : '6 · pin'}
-          onPress={togglePin}
-          disabled={!pip.isSupported}
-        />
-        <Command label="7 · change the slot shape" onPress={cycleShape} />
-        <Command
-          label={rafProbe ? '8 · turn the rAF loop off' : '8 · turn the rAF loop on'}
-          onPress={toggleRafProbe}
-        />
-        <Command label="9 · arm with no host" onPress={armWithoutHost} />
-        <Command
-          label={hostMounted ? '10 · remove the host' : '10 · put the host back'}
-          onPress={toggleHost}
-        />
-      </View>
-
-      <Text style={styles.journal}>{journal}</Text>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: '#101014', flex: 1, gap: 16, padding: 20 },
+  screen: { backgroundColor: '#101014', flex: 1 },
+  content: { flex: 1, gap: 16, padding: 20 },
   slot: { backgroundColor: '#1d1d24', borderRadius: 12, height: 120, overflow: 'hidden' },
   placeholder: {
     alignItems: 'center',
