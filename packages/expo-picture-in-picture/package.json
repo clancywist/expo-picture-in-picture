@@ -1,7 +1,7 @@
 {
   "name": "expo-picture-in-picture",
   "version": "0.1.0",
-  "description": "Project a live React Native subtree into the iOS Picture in Picture window.",
+  "description": "Put any React Native view in the iOS Picture in Picture window. Live, not a video.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "author": "Clancy",
@@ -21,7 +21,11 @@
     "picture-in-picture",
     "pip",
     "ios",
-    "floating-window"
+    "floating-window",
+    "overlay",
+    "timer",
+    "teleprompter",
+    "vlc"
   ],
   "files": [
     "src",

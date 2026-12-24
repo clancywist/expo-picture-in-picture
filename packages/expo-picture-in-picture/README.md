@@ -30,15 +30,27 @@ rendering: same React tree, same state, same timers.
 
 ## What can you build?
 
-| | In the window |
-| --- | --- |
-| ⏱️ **Timers** | A workout, a Pomodoro session, a parking meter |
-| 🍳 **Step by step** | The current recipe step while the user replies to a message |
-| 🎤 **Teleprompter** | A script that scrolls above the Camera app |
-| 📈 **Live data** | Prices, scores, auction bids, a server dashboard |
-| 🚗 **Status** | A ride, a delivery, a long upload or an AI task in progress |
-| 💬 **Text that moves** | Lyrics, a livestream's chat, a running transcript |
-| 📺 **Players without PiP** | A VLC picture, with an [experimental option](#vlc-and-other-native-renderers) |
+If you can render it in React Native, you can float it. These four are plain `View` and `Text`:
+
+<table>
+<tr>
+<td width="50%"><img src="https://raw.githubusercontent.com/clancywist/expo-picture-in-picture/main/docs/workout.png" alt="An orange card with a 42 second rest timer" /><br /><b>Workout timer</b><br />The rest between two sets, over a music app</td>
+<td width="50%"><img src="https://raw.githubusercontent.com/clancywist/expo-picture-in-picture/main/docs/recipe.png" alt="A cream card with step 1 of 4 of a recipe" /><br /><b>Recipe</b><br />The current step while the user replies to a message</td>
+</tr>
+<tr>
+<td width="50%"><img src="https://raw.githubusercontent.com/clancywist/expo-picture-in-picture/main/docs/prices.png" alt="A dark card with a bar chart and a price" /><br /><b>Live chart</b><br />Prices, scores, auction bids, a server dashboard</td>
+<td width="50%"><img src="https://raw.githubusercontent.com/clancywist/expo-picture-in-picture/main/docs/teleprompter.png" alt="A black card with three lines of a script" /><br /><b>Teleprompter</b><br />A script above the Camera app</td>
+</tr>
+</table>
+
+Their code is in [`example/demos.tsx`](https://github.com/clancywist/expo-picture-in-picture/blob/main/example/demos.tsx).
+More ideas:
+
+- **Progress:** a ride, a delivery, a long upload, an AI task that is still running.
+- **Text that moves:** lyrics, a livestream's chat, a live transcript, translated subtitles.
+- **Focus:** a Pomodoro session, a parking meter, an exam clock.
+- **Notes to keep in view:** a shopping list, a phone script, directions for the next turn.
+- **Players without PiP:** a VLC picture, with an [experimental option](#vlc-and-other-native-renderers).
 
 ## Install
 
