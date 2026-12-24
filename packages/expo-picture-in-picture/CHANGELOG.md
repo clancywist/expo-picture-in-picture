@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- README: four live examples and more ideas of what to build.
+
 ## 0.1.0 - 2026-12-24
 
 First release.

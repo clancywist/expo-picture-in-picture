@@ -41,6 +41,8 @@ Any change in `ios/` or to effects in `src/` needs a real iPhone; the simulator 
 cd example && npx expo prebuild --platform ios --clean && npm run ios
 ```
 
+The app opens on a showcase. Tap `Open the test bench` before you follow the steps below.
+
 Use a Debug build: Fabric's assertion crashes on a broken guarantee 2 or 4, whereas Release only shows an
 empty window.
 
