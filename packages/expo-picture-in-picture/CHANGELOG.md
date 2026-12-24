@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 - unreleased
+## 0.1.0 - 2026-12-24
 
 First release.
 
@@ -8,7 +8,6 @@ First release.
 - `PictureInPicture.start()` and `PictureInPicture.stop()` arm and disarm it from code.
 - `usePictureInPicture()` returns `isSupported`, `isPossible`, `isActive` and `unavailabilityReason`.
 - Experimental: `reviveBackgroundRenderers` keeps VLC 3 drawing while the app is in the background.
-
 - On Android and web, the view renders in place and `isSupported` is `false`.
 
 Requires Expo SDK 57 or later.
