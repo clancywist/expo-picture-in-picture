@@ -13,3 +13,6 @@ example/android/
 
 # The throwaway prototype is versioned in its own repository.
 experiments/video-pip-probe/
+
+# Private working notes.
+/.scratch/
