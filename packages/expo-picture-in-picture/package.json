@@ -17,30 +17,33 @@
   "keywords": [
     "react-native",
     "expo",
+    "expo-module",
     "picture-in-picture",
     "pip",
-    "ios"
+    "ios",
+    "floating-window"
   ],
   "files": [
     "src",
     "ios",
     "app.plugin.js",
     "expo-module.config.json",
+    "AGENTS.md",
     "CHANGELOG.md"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "expo": "*",
+    "expo": ">=57.0.0",
     "react": "*",
     "react-native": "*"
   },
   "devDependencies": {
-    "@types/react": "~19.2.2",
-    "expo": "~57.0.10",
-    "react": "19.2.3",
-    "react-native": "0.86.2",
+    "@types/react": "~19.3.0",
+    "expo": "~58.1.5",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
     "typescript": "~6.0.3"
   }
 }
