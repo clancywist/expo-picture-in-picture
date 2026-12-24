@@ -90,7 +90,8 @@ Run it, go to the home screen, and the counter follows you.
 
 > [!IMPORTANT]
 > `autoEnter` and `start()` **arm** the window. It opens when the user leaves the app, never while your
-> app is on screen. It stays open if the user returns with the app switcher, until they tap or close it.
+> app is on screen. It stays open if the user returns with the app switcher, until they tap it or you
+> call `stop()`.
 
 ### Let the user turn it on
 
@@ -99,7 +100,8 @@ Run it, go to the home screen, and the counter follows you.
 <Button title="Unpin" onPress={() => PictureInPicture.stop()} />
 ```
 
-Closing the window by hand does not unpin it: it opens again the next time the user leaves the app.
+Tapping the window brings the user back but does not unpin it: it opens again the next time they leave the
+app. To put it out of the way without closing it, they can drag it off the side of the screen.
 
 ### Go to the right screen when the user comes back
 

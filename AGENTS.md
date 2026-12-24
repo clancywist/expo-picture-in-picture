@@ -47,7 +47,7 @@ empty window.
 | Guarantee | Steps | Expected |
 | --- | --- | --- |
 | 1, 2 | Go to the home screen | The counter runs, and its dots appear and disappear |
-| 3 | Close the window, open the app; repeat by tapping the window | The counter is back in its place both times |
+| 3 | Tap the window; open it again, return with the app switcher, tap `6 · unpin` | The counter is back in its place both times |
 | 4 | Tap `5 · unmount the host on open`, go to the home screen, wait 6 s | No crash; the counter is back in the app |
 | 5 | Open the window, return with the app switcher, tap `4 · navigate elsewhere` | The window stays open |
 | Disarm | Tap `6 · unpin`, go to the home screen | No window opens |

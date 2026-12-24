@@ -14,5 +14,6 @@ example/android/
 # The throwaway prototype is versioned in its own repository.
 experiments/video-pip-probe/
 
-# Private working notes.
+# Private working notes and device recordings.
 /.scratch/
+/.argent/

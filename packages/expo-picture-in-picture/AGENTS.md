@@ -19,7 +19,7 @@ one app-wide armed state. While armed, the window opens every time the app goes 
 5. Hide the feature when `isSupported` is `false`.
 
 Done when, on a real iPhone, the window opens on leaving the app, updates there, and the view is back in
-place after both closing the window and tapping it. Simulators cannot show it: ask the user to run this
+place after tapping the window and after calling `stop()` while it is open. Simulators cannot show it: ask the user to run this
 check and report it as untested until they do.
 
 ## Rules
@@ -45,7 +45,7 @@ check and report it as untested until they do.
 | What you see | Why |
 | --- | --- |
 | `start()` resolves and nothing opens | Expected: the window opens when the app goes to the background. |
-| The window opens again after the user closed it | Still armed. Call `stop()`. |
+| The window opens again after the user tapped it to come back | Still armed. Call `stop()`. |
 | The window stays open over the app after returning with the app switcher | iOS closes it only on a tap. To close it yourself, call `stop()`, wait for `isActive` to be `false`, then arm again. |
 | Nothing opens and `onStartFailed` does not fire | iOS reports nothing when the host is unarmed, unmounted, without size or off screen. Check `isPossible` before leaving the app. The user may also have turned off Settings › General › Picture in Picture. |
 | The window freezes when the iPhone is locked | iOS suspends the app after about 10 seconds. It continues after unlock. |
