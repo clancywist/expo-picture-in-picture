@@ -133,18 +133,22 @@ function PictureInPictureHost({
 
   return (
     <View style={style}>
-      <NativeView
-        autoEnter={autoEnter ?? false}
-        reviveBackgroundRenderers={reviveBackgroundRenderers ?? false}
-        windowAspectRatio={aspectRatio}
-        onStart={() => onStart?.()}
-        onStop={() => onStop?.()}
-        onStartFailed={({ nativeEvent }) => onStartFailed?.(new Error(nativeEvent.message))}
-        onRestoreRequested={() => respondToRestoreRequest(onRestoreRequested)}
-        onDeveloperError={({ nativeEvent }) => reportDeveloperError(nativeEvent.message)}
-        style={styles.slot}>
-        {children}
-      </NativeView>
+      {/* Fabric unmounts by index: a sibling mounted while the native view is in the window would have
+          the wrong one and crash. */}
+      <View collapsable={false} style={styles.slot}>
+        <NativeView
+          autoEnter={autoEnter ?? false}
+          reviveBackgroundRenderers={reviveBackgroundRenderers ?? false}
+          windowAspectRatio={aspectRatio}
+          onStart={() => onStart?.()}
+          onStop={() => onStop?.()}
+          onStartFailed={({ nativeEvent }) => onStartFailed?.(new Error(nativeEvent.message))}
+          onRestoreRequested={() => respondToRestoreRequest(onRestoreRequested)}
+          onDeveloperError={({ nativeEvent }) => reportDeveloperError(nativeEvent.message)}
+          style={styles.slot}>
+          {children}
+        </NativeView>
+      </View>
       {placeholder ? <Placeholder>{placeholder}</Placeholder> : null}
     </View>
   );

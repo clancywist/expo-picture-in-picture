@@ -25,11 +25,9 @@ check and report it as untested until they do.
 
 - **One host.** A second mounted `<PictureInPicture>` throws. Lift the host up instead of adding one per
   screen.
-- **Disarm before unmounting the host.** Call `PictureInPicture.stop()`. An armed host that unmounts can
-  leave iOS armed on a view that is gone, and the next window is empty. Setting `autoEnter={false}` in the
-  same update as the unmount is not enough: the native view never receives it.
-- **Isolate the host from its siblings.** While the window is open, the native view is away from its parent.
-  Wrap the host in its own `<View collapsable={false}>` if siblings mount and unmount next to it.
+- **Call `stop()` when the feature ends.** The armed state belongs to the app, not to the host: it outlives
+  an unmounted host and applies to the next one. Setting `autoEnter={false}` in the same update as the
+  unmount is not enough, because the native view never receives it.
 - **Read `isActive` for state.** `onStop` means that iOS closed the window; `stop()` may close it without
   that event.
 - **Design for scaling.** The content is scaled from its size in the app, not laid out again. Changes to

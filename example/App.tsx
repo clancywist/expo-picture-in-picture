@@ -194,6 +194,14 @@ export default function App() {
     })();
   }, [armingWithoutHost]);
 
+  // Going to the background with the host removed must not open a window.
+  const toggleHost = () => {
+    const next = !hostMounted;
+    setHostMounted(next);
+    void unstable_trace.tap(`host/${next ? 'mounted' : 'removed'}`);
+    setJournal(next ? 'host mounted' : 'host removed — background the app: nothing must open');
+  };
+
   const prepare = () => {
     void (async () => {
       const path = await unstable_trace.enable();
@@ -297,6 +305,10 @@ export default function App() {
           onPress={toggleRafProbe}
         />
         <Command label="9 · arm with no host" onPress={armWithoutHost} />
+        <Command
+          label={hostMounted ? '10 · remove the host' : '10 · put the host back'}
+          onPress={toggleHost}
+        />
       </View>
 
       <Text style={styles.journal}>{journal}</Text>
