@@ -1,10 +1,8 @@
-// Offline analysis of a trace pulled off the device. The file is authoritative: this module never
-// talks to the device, assumes no network, and returns a verdict before it returns any numbers.
+// Offline analysis of a trace pulled from a device. Reports verdicts first, then numbers.
 
 const LINE = /^(\d+) (\d{2}:\d{2}:\d{2}\.\d{3}) +([\d.]+) ([nj]) (.*)$/;
 
-// The three instruments run at 1 Hz. Two missed periods is the first signal that ordinary scheduling
-// does not explain.
+// The instruments run at 1 Hz; ordinary scheduling does not explain two missed periods.
 const SILENCE_SECONDS = 2.5;
 
 // A second of drift accumulates in ordinary timekeeping; a minute is sleep.
@@ -26,14 +24,10 @@ const SILENCE_LABELS = {
 
 const ANCHOR_FIELDS = ['awin', 'avis', 'ahid', 'aw', 'ah'];
 
-// The sampler writes `awin=-1` when there is no host at all, `awin=0` when the host is there but
-// outside its window. The two are not equivalent: the second is an anchor that moved, the first an
-// anchor that no longer exists.
+// `awin=-1` means that there is no host, `awin=0` that the host is outside a window.
 const NO_ANCHOR = -1;
 
-// The projected subtree marks itself on every render. It does not join the three instruments above:
-// they measure the machine and cross-check one another, this one measures whatever the app chose to
-// instrument, and its absence proves nothing.
+// Marks from the projected content. Kept apart from the instruments: their absence proves nothing.
 const CONTENT = /^content\/(\d+)\/children=(\d+)$/;
 
 const PROJECTED = /^pip\/projected\/idx=\d+\//;
@@ -43,9 +37,7 @@ const ORPHANED = /^pip\/restored\/PARENT-GONE$/;
 const DID_START = /^pip\/didStart$/;
 const DID_STOP = /^pip\/didStop$/;
 const HOST_UNMOUNTED = /^view\/willMove\/from=.+\/to=nil$/;
-// The **successful** arming, and it alone: the marker for a refused arming differs from it today by a
-// single letter (`pip/arm/`), and fixing that near-collision would otherwise be enough to have a
-// disarming bounded by an arming that never happened.
+// Matches successful arming only. A refused one is logged as `pip/arm/`, one letter away.
 const ARMED = /^pip\/armed\/slot=/;
 const DISARMED = /^pip\/disarmed$/;
 const BACKGROUND = /^app\/background$/;
@@ -118,9 +110,7 @@ function skippedNumbers(series) {
   return skipped;
 }
 
-// The series is bounded at both ends of the trace: an instrument that dies without ever coming back
-// leaves no gap between two readings, and that is the gravest silence of all — the one that would go
-// unnoticed.
+// Includes both ends of the trace, or an instrument that never comes back would leave no gap.
 function gaps(series, bounds) {
   if (!series.length) return [];
   const points = [bounds.start, ...series, bounds.end];
@@ -140,9 +130,8 @@ function gaps(series, bounds) {
   return found;
 }
 
-// Merges every instrument's gaps into silence windows, each labelled by the exact set of instruments
-// that went mute. That cross-check is what exposes a starved sampler: mute on its own while the other
-// two held, it would otherwise leave a normal-looking trace — a perfect false negative.
+// Merges the gaps into silences labeled with the instruments that stopped, which exposes a starved
+// sampler: it stops alone while the other two go on.
 function silenceWindows(instruments, samples) {
   const all = [];
   for (const [name, data] of Object.entries(instruments)) {
@@ -166,9 +155,7 @@ function silenceWindows(instruments, samples) {
 
   return windows.map((window) => {
     const names = [...window.names].sort();
-    // The machine's condition at the edge of the silence beats the operator's testimony: screen off,
-    // device locked and scene backgrounded are the candidates for a freeze, and they are readable here
-    // or nowhere.
+    // Screen off, device locked or scene in the background may explain the silence.
     const last = [...samples].reverse().find((sample) => sample.mono <= window.from);
     return {
       from: window.from,
@@ -202,12 +189,8 @@ function projection(events) {
   };
 }
 
-// The window's life, episode by episode, from the instant the view leaves the app's tree.
-//
-// **That instant is also the one where the anchor disappears** — the projected host *is* the
-// auto-inline source view. An episode is therefore, as it stands, the measurement of guarantee 5: the
-// window held all that time with no anchor. And its end says guarantee 3: the view came back, or it
-// was left orphaned in a closed controller.
+// One episode per open window. Projecting also removes the anchor, so an episode measures guarantee 5
+// (the window survives without it), and its end measures guarantee 3 (the view came back).
 function windowEpisodes(events, bounds) {
   const episodes = [];
 
@@ -232,16 +215,12 @@ function windowEpisodes(events, bounds) {
     const restored = RESTORED.exec(event.msg);
     if (restored) episode.restoredAt = Number(restored[1]);
 
-    // **Unmounting the host with the window open — guarantee 4.** It has no state of its own: what
-    // judges it is the episode's state at that precise instant, had the view already come home? Hence
-    // its place here rather than in a second pass, which would have had to rebuild the same state to
-    // answer the same question.
+    // Guarantee 4: had the view already come back when the host was unmounted?
     if (episode.to === null && HOST_UNMOUNTED.test(event.msg)) {
       episode.unmounts.push({
         wall: event.wall,
         restoredAt: episode.restoredAt,
-        // A trace that stops on the unmount is the signature of the crash: it takes the process with
-        // it, and therefore the lines that would have followed.
+        // The trace ends here if the unmount crashed the app.
         survived: index < events.length - 1,
       });
     }
@@ -254,16 +233,11 @@ function windowEpisodes(events, bounds) {
   }));
 }
 
-// What a disarming has to undo is the subscription, not the window: one arming reopens the window on
-// **every** backgrounding and survives a close requested by the user. A window that closes on
-// disarming therefore proves nothing at all — the measurement is the next backgrounding, and it alone.
+// Closing the window proves nothing about disarming: only the next time in the background does. Each
+// disarming is judged up to the next arming.
 //
-// Every disarming is bounded by the rearming that follows it: a run that rearms to chain a second cycle
-// will reopen the window, and that is its purpose.
-//
-// **An opening counts anywhere in the window, never only after the `background` marker**: `didStart`
-// precedes that marker by 0.18 to 0.23 s, the window opening *during* the transition. A reopening
-// would therefore read as earlier than the backgrounding that caused it.
+// An opening counts anywhere in that span, because `didStart` comes about 0.2 s before the
+// `background` marker.
 function disarmEpisodes(events) {
   const episodes = [];
 
@@ -282,13 +256,8 @@ function disarmEpisodes(events) {
   return episodes;
 }
 
-// What is judged is not that AVKit changed state — it is that **the React tree learned about it**.
-// Every publication is therefore matched against the reads marked while it was the state in force,
-// that is, up to the next publication.
-//
-// **A publication no read covers is not a fault as long as another one follows it**: React coalesces
-// into a single render two publications that fell in the same JS tick. What is a fault is staying
-// behind — reading something other than the state in force, or never reading the last one.
+// Checks that each published state reached React before the next one. React may merge two that fall in
+// the same tick, so a skipped state is a fault only if the app stayed behind.
 function stateChanges(events) {
   const published = [];
   const read = [];
@@ -341,12 +310,7 @@ function runSegments(events) {
   return runs;
 }
 
-// Harness rule 2: a run's commands must never move the anchor. A change in its geometry during a run
-// invalidates the run; it does not get annotated in a footnote.
-//
-// Only the anchor **disappearing** is excluded from the comparison: that is not a move but an unmount,
-// and guarantee 4 is what judges it. An anchor that exists and leaves its window is still a violation
-// of rule 2, and is read here.
+// Moving the anchor invalidates a run. An anchor that disappears was unmounted, not moved.
 function anchorChanges(samples, runs) {
   const changes = [];
   const inRun = (mono) => runs.some((run) => mono >= run.from && mono <= run.to);
@@ -603,15 +567,11 @@ function fault(unmount) {
   return null;
 }
 
-// The two failure modes do not leave the same trace, and that is why they are read separately:
+// A missing unmount guard looks different in each build:
 //
-// - **Release** — the assertion is compiled out of the binary, `removeFromSuperview` runs, and the
-//   unmount gets written. It then carries its fault with it: the view had not come home.
-// - **Debug** — the assertion precedes `removeFromSuperview` (`RCTViewComponentView.mm:184` then
-//   `:202`) and takes the process **before a single unmount line is written**. Its signature is
-//   therefore not a badly ordered unmount: it is a trace that stops dead, view still projected. A file
-//   pulled mid-run with the window open looks exactly like it, and nothing here tells them apart — the
-//   oracle for that arm is the crash itself, not this file.
+// - Release: the unmount is logged while the view is still projected.
+// - Debug: Fabric's assertion crashes the app first, so the trace just stops. A trace pulled while the
+//   window is open looks the same; only the crash tells them apart.
 function verdictGuard(report) {
   const unmounts = report.window.flatMap((episode) => episode.unmounts);
   const faults = unmounts.map(fault).filter(Boolean);
@@ -651,9 +611,7 @@ function verdictDisarming(report) {
     ];
   }
 
-  // A disarming is judged one at a time, and not on the sum of backgroundings: a single one that was
-  // not followed by a backgrounding measured nothing, and neighbouring cycles do not answer for it. The
-  // sum, for its part, would let a mute cycle pass green behind an exercised one.
+  // Judged one by one: a total would hide a disarming that was never tested.
   const exercised = report.disarm.filter((episode) => episode.backgrounds > 0).length;
   if (exercised < report.disarm.length) {
     return [
@@ -758,8 +716,7 @@ function sectionRegime(report) {
   return lines;
 }
 
-// Verdict first, numbers second: each block is independent of the others and returns its own lines, so
-// that a ticket adding a verdict does not have to walk through the six already there.
+// Each block is independent and returns its own lines.
 function formatReport(report) {
   return [
     ...sectionRun(report),

@@ -1,38 +1,63 @@
 import type { ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 
+/**
+ * - `unsupported-device`: permanent, for example on the simulator. Hide the feature.
+ * - `not-currently-possible`: may change, for example when no host is armed or it is off screen.
+ */
 export type PipUnavailabilityReason = 'unsupported-device' | 'not-currently-possible';
 
 export type PipState = {
+  /** The device can show Picture in Picture. Always `false` on the simulator. */
   isSupported: boolean;
+  /** iOS can open the window now. Stays `false` until the host is armed. */
   isPossible: boolean;
+  /** The window is open. */
   isActive: boolean;
+  /** Set when `isSupported` or `isPossible` is `false`. */
   unavailabilityReason?: PipUnavailabilityReason;
 };
 
 export type PictureInPictureProps = {
+  /** The content to show in the window. */
   children: ReactNode;
+  /**
+   * Opens the window each time the app goes to the background, never in the foreground. Closing the
+   * window does not turn this off; set it to `false` or call `PictureInPicture.stop()`.
+   *
+   * @default false
+   */
   autoEnter?: boolean;
+  /** Fills the host's place in the app while the window is open. It is never shown in the window. */
   placeholder?: ReactNode;
+  /** Width divided by height of the window. Defaults to the ratio of the host in the app. */
   aspectRatio?: number;
   /**
-   * **Opt-in, for projected content that stops drawing in the background.** Some native renderers
-   * switch themselves off when the app leaves the foreground — VLC's `VLCOpenGLES2VideoView` is the
-   * measured case: the frame is decoded and thrown away undrawn, so the window shows a still picture
-   * over running sound. With this on, while the window is open, the library sends the two foreground
-   * notifications to the projected subtree only — every 0.5 s — which re-arms such a renderer.
+   * Keeps native renderers drawing when they stop in the background, such as VLC's
+   * `VLCOpenGLES2VideoView`, which otherwise shows a still picture while its sound plays.
    *
-   * **Off by default, and the cost is the reason.** It re-enables background GPU work the renderer
-   * disables on purpose, and it wakes anything in the subtree that answers `applicationStateChanged:`,
-   * not one renderer alone. Nothing app-wide is posted: `AppState` and every other observer still see
-   * a backgrounded app. **A renderer created while the window is open cannot be revived** — VLC's
-   * initialiser returns no video view in the background — so a remount under an open window keeps its
-   * sound and loses its picture until the app recreates it in the foreground.
+   * While the window is open, every 0.5 s, the library calls `applicationStateChanged:` on the
+   * projected views that implement it. This turns background GPU work back on. A VLC view created while
+   * the app is in the background cannot be revived.
+   *
+   * @experimental May change or be removed in any release.
+   * @default false
    */
   reviveBackgroundRenderers?: boolean;
+  /** Style of the host in the app. Give it a fixed size. */
   style?: StyleProp<ViewStyle>;
+  /** The window opened. */
   onStart?: () => void;
+  /** iOS closed the window. Not guaranteed after `PictureInPicture.stop()`; read `isActive` instead. */
   onStop?: () => void;
+  /**
+   * iOS tried to open the window and failed. Not called when the host is unmounted, has no size or is
+   * off screen: iOS reports nothing then, so check `isPossible`.
+   */
   onStartFailed?: (error: Error) => void;
+  /**
+   * The user tapped the window to return to the app. Navigate to the matching screen here. If you
+   * return a promise, the window closes when it settles.
+   */
   onRestoreRequested?: () => void | Promise<void>;
 };

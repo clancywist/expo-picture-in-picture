@@ -23,12 +23,8 @@ type NativeViewProps = Pick<PictureInPictureProps, 'children' | 'style'> & {
 };
 
 /**
- * **Answering the system is never the app's job.** The library notifies the app, waits for its reply
- * — asynchronous allowed — then always answers "restored" to iOS, including when the app is not
- * listening or its callback fails. Until iOS has its answer it does not close the window, and the
- * projected view stays out of the React tree.
- *
- * The app callback's failure is not swallowed for all that: it resurfaces once the system is served.
+ * iOS keeps the window open until it gets an answer. Always answer, even when the app has no callback
+ * or its callback throws; the app's error still surfaces afterwards.
  */
 async function respondToRestoreRequest(
   request: PictureInPictureProps['onRestoreRequested']
@@ -41,20 +37,12 @@ async function respondToRestoreRequest(
 }
 
 /**
- * **The unmount guard.** Unmounting the host while the window is projected would let Fabric destroy a
- * view that is no longer at the parent it knows about. The two failure modes look nothing alike, and
- * that is what makes this guard indispensable: in **Debug** the `RCTViewComponentView` assertion
- * crashes the app while naming both views, in **Release** the window empties silently — the bug is
- * then invisible in production. The cleanup therefore puts the view back first, and only then lets
- * the unmount proceed.
+ * Moves the projected view back before Fabric unmounts it. Without this, unmounting the host while the
+ * window is open crashes in Debug and silently empties the window in Release.
  *
- * **`useLayoutEffect`, never `useEffect`, and `async` is enough**: the cleanup runs inside
- * `commitMutationEffects`, *before* Fabric queues its unmount transaction on the main queue, so a
- * block posted from there still gets in ahead of it — margin measured on device, 5 to 7 ms. A passive
- * cleanup would run after the unmount and would guard nothing.
- *
- * No dependencies: they would make the cleanup run on the first prop change, which is to say hand the
- * view back to the app while the window is still open.
+ * Keep `useLayoutEffect`: its cleanup runs before Fabric queues the unmount on the main queue, whereas
+ * a `useEffect` cleanup runs too late. Keep the empty deps: any dependency would pull the view out of
+ * an open window on a prop change.
  */
 function useUnmountGuard(): void {
   useLayoutEffect(
@@ -65,7 +53,6 @@ function useUnmountGuard(): void {
   );
 }
 
-/** The dev probe for runaway `rAF` loops — nothing is installed in production. */
 function useRunawayAnimationFrameWarning(): void {
   useEffect(() => (__DEV__ ? watchRunawayAnimationFrames() : undefined), []);
 }
@@ -73,18 +60,11 @@ function useRunawayAnimationFrameWarning(): void {
 let mountedHosts = 0;
 
 /**
- * **One host per app**, whose content the app changes. Mounting two is a developer error: both would
- * arm the same projection — there is only one native mechanism underneath — on two different anchors,
- * and which one goes into the window would no longer be a question the library could settle. It
- * refuses the second rather than designating one.
+ * Two hosts would compete for the only native projection. Counted in an effect because React may
+ * discard a render.
  *
- * The count is kept in an effect and not in render: a render can be thrown away and redone, and
- * counting there would make the library shout about a host that was never mounted.
- *
- * **The guard is on the JS side, and that is where its limit lies**: the native side anchors to the
- * last host that went through layout, refusing nothing. An app that catches this error — a React
- * error boundary — therefore ends up with both of its hosts and the ambiguity the rule refuses, this
- * time without a sound.
+ * The check is JS only: if an error boundary catches the error, the native side uses the host that was
+ * laid out last.
  */
 function useSingleHost(): void {
   useLayoutEffect(() => {
@@ -105,10 +85,8 @@ function useSingleHost(): void {
 }
 
 /**
- * Developer errors that only the native side sees reject no promise: the AVKit delegate they come out
- * of is not on the path of any call from the app. Rethrowing them out of band is what gives them the
- * noise their family deserves — LogBox in dev, fatal failure in production — where a `console.error`
- * would drown and an exception handed back to the native side would be read by nobody.
+ * Native developer errors have no promise to reject. Rethrowing asynchronously sends them to LogBox in
+ * development and to the global error handler in production.
  */
 function reportDeveloperError(message: string): void {
   setTimeout(() => {
@@ -119,12 +97,7 @@ function reportDeveloperError(message: string): void {
 const NativeView: ComponentType<NativeViewProps> =
   requireNativeViewManager<NativeViewProps>('ExpoPictureInPicture');
 
-/**
- * The placeholder is a separate component, and that is not a convenience split: the state of the
- * projection changes on every opening and every closing, and reading it from the host would re-render
- * the **projected subtree** on each one. Here nothing is read until the app has supplied a
- * placeholder, and when it does, only the placeholder re-renders.
- */
+/** Separate component so that state changes re-render the placeholder, not the projected subtree. */
 function Placeholder({ children }: { children: ReactNode }) {
   const { isActive } = usePictureInPicture();
 
@@ -132,62 +105,15 @@ function Placeholder({ children }: { children: ReactNode }) {
 }
 
 /**
- * The projection host: what it wraps goes into the Picture in Picture window, alive.
+ * Shows its children, live, in the iOS Picture in Picture window when the app goes to the background.
  *
- * **Arming does not open the window.** `autoEnter` sets up a permanent subscription; the window opens
- * *during the transition* to the background, never while the app is in the foreground. An arming that
- * "does nothing" on screen is the expected behaviour, not a breakage.
+ * Mount one host per app, above your navigation, and change its children. A second host throws. The
+ * host must stay mounted and occupy a non-zero rectangle on screen; it may be transparent or covered.
  *
- * **And closing the window does not disarm**: the subscription survives a close requested by the
- * user, and the window comes back every time the app leaves the foreground. Setting `autoEnter` back
- * to `false`, or calling {@link PictureInPicture.stop}, is what undoes it for good — the view returns
- * to its place, and the next backgrounding opens nothing. Disarming with the window closed is legal
- * and has no effect.
+ * The children are scaled to fit the window, not laid out again. They are not interactive there.
  *
- * **`autoEnter` and {@link PictureInPicture.start} set the same intent**, held once for the whole app:
- * arming by the prop and disarming by the call — or the other way round — is legal.
- *
- * **`onStop` does not answer for disarming**: that event says iOS closed the window, whereas
- * disarming is the app's own act. Tracking the state of the projection by counting events therefore
- * leaves an app one disarming behind — this state is read, it is not counted.
- *
- * **One host per app, whose content the app changes**: mounting a second one throws on the spot. The
- * host must stay mounted and occupy a non-zero rectangle within its window's bounds. The condition is
- * geometric: it may have zero opacity or be covered by an opaque screen. An already open window, for
- * its part, survives its anchor disappearing: navigating elsewhere while projecting does not close it.
- *
- * **`onStartFailed` says AVKit tried to open and failed — and its limit is total**: when it is the
- * anchor that disqualifies, iOS opens nothing **and signals nothing**, so it does not fire. On that
- * path it is {@link usePictureInPicture} that carries the information, and it alone. Nor does it say
- * anything about environment conditions, which open no window without being failures: an incapable
- * device, another PiP already active on the system.
- *
- * **`onRestoreRequested` is not a button in the window — the whole window is that button.** It reads
- * as *the user tapped the window to come back into the app; put your UI away*. The view itself
- * returns to its place whatever the closing path, without the app having to deal with it.
- *
- * **`placeholder` fills the vacated slot while the window is open** — the space itself is reserved
- * either way: layout is computed on the React tree, whether or not the native view has been moved, so
- * there is no layout jump either on opening or on closing. The default is the bare hole. What is
- * passed here **does not go into the window**: it is the only portion of the host that stays with the
- * app while projecting.
- *
- * **The window takes the shape of the element as it appears in the app**: the ratio is derived from
- * the measured slot, and `aspectRatio` takes precedence when the app imposes one. Only the *shape* is
- * transmitted — iOS picks the scale freely, from 145 to 418 px wide across the measurements — but it
- * does not clamp: a flat bar and a tall thumbnail are both granted, to within ~0.5%.
- *
- * **A JS animation driven by `requestAnimationFrame` inside the projected content burns battery.** In
- * the background, rAF is no longer paced by the vsync: it loops as fast as the JS thread allows, for a
- * display that itself stays at 60 frames/s. The library **does not touch it** — it warns in dev, once,
- * when it sees one. Animating with `react-native-reanimated`, which does not go through the JS thread,
- * removes the loop.
- *
- * **The content is scaled into the window, not re-laid out for it**: React Native computed the
- * children against the slot's geometry and no layout pass can be run from the window, so the subtree
- * is zoomed and centred, keeping its ratio. Nothing is cropped and nothing is distorted, but text
- * enlarged this way is a bitmap stretched rather than text redrawn. A fixed-size host is the only
- * shape tested.
+ * Arm it with the `autoEnter` prop or with {@link PictureInPicture.start}. Read its state with
+ * {@link usePictureInPicture}.
  */
 function PictureInPictureHost({
   children,
@@ -224,39 +150,27 @@ function PictureInPictureHost({
   );
 }
 
-// `flexGrow` and not `flex`: the latter sets a basis of 0, and a host whose height the app has not
-// fixed — it then measures against its content — would collapse to nothing.
+// Not `flex: 1`: its zero basis would collapse a host that has no fixed height.
 const styles = StyleSheet.create({
   slot: { flexGrow: 1 },
 });
 
 /**
- * Arms the projection, later and imperatively — the host being unique, the target is unambiguous and
- * there is nothing to pass it.
+ * Arms the window: it opens the next time the app goes to the background, never in the foreground.
+ * Controls the same setting as the `autoEnter` prop. Calling it twice has no effect.
  *
- * > **`start()` arms, it does not project.** The window opens on the next backgrounding, **never in
- * > the foreground**: a `start()` that does nothing on screen has succeeded.
- *
- * `autoEnter`, `start()` and `stop()` **designate the same arming**, because there is only one native
- * mechanism underneath: arming by one and disarming by the other is legal, and arming twice in a row
- * has no side effect.
- *
- * **What rejects and what does not**: developer error rejects — arming with no host mounted.
- * Environment conditions **never** reject: an incapable device or a disqualified anchor leave the
- * promise standing, and are read from {@link usePictureInPicture}. An arming they refuse recovers by
- * itself as soon as the condition comes back.
+ * Rejects when no host is mounted. It does not reject when Picture in Picture is unavailable; read
+ * {@link usePictureInPicture} for that.
  */
 async function start(): Promise<void> {
   await ExpoPictureInPictureModule.start();
 }
 
 /**
- * Disarms: the next backgrounding opens nothing. Disarming with the window closed is legal and has no
- * effect.
+ * Disarms the window: it no longer opens when the app goes to the background. If the window is open,
+ * the content returns to the app.
  *
- * **This is not "close the window"**, and that is the distinction that matters: closing leaves the
- * subscription in place, and the window comes back on the next backgrounding. This call, and it
- * alone, is what rids the unpinning user of it.
+ * Closing the window by hand does not disarm it. `onStop` is not guaranteed to fire after this call.
  */
 async function stop(): Promise<void> {
   await ExpoPictureInPictureModule.stop();

@@ -1,6 +1,4 @@
-// Seam B — the public surface, pinned by explicit annotations. This file never runs: its only job is
-// to make `tsc --strict` fail on any regression in the shape of the API. Every value is annotated
-// with its expected type, so a widening breaks the build just as much as a narrowing.
+// Pins the public API: `tsc` fails if a type widens or narrows. This file never runs.
 
 import {
   PictureInPicture,

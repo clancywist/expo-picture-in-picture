@@ -1,18 +1,13 @@
 import ExpoModulesCore
 import UIKit
 
-/// **This class must remain an `ExpoView` and nothing else.** `ExpoView` is an alias for
-/// `ExpoFabricView`, whose Obj-C class derives from `RCTViewComponentView`: this view therefore *is*
-/// the Fabric component view, and React children mount directly onto it. That is what makes moving
-/// the view into the PiP window legal — `RCTViewComponentView.mm:184` compares the child's superview
-/// to its React parent, not to an absolute location, so the assertion stays true wherever this view
-/// lands. Wrapping the content in a subview, or moving the children instead of the view, hangs the
-/// app on the first child unmount in Debug and empties the window silently in Release.
+/// Must stay an `ExpoView`. That makes it the Fabric component view itself, with the React children
+/// mounted directly on it, so the whole view can move to the window and still satisfy Fabric's check on
+/// each child's parent (`RCTViewComponentView.mm`). Moving the children, or wrapping them in a subview,
+/// crashes in Debug on the first child unmount and silently empties the window in Release.
 public class ExpoPictureInPictureView: ExpoView {
-  /// **The mounted host**, not "the last view built": picked up in both directions on every superview
-  /// move. An unmounted view stops being a target for arming, and that is what lets `start()` throw
-  /// instead of resolving onto nothing. A `weak` set at init was not enough: Fabric keeps unmounted
-  /// views alive in its recycling pool, so it did not fall back to `nil` on unmount.
+  /// The mounted host. Updated on every superview change, because Fabric's recycling pool keeps unmounted
+  /// views alive and a `weak` reference alone would never become `nil`.
   static weak var current: ExpoPictureInPictureView?
 
   let onStart = EventDispatcher()
@@ -20,15 +15,13 @@ public class ExpoPictureInPictureView: ExpoView {
   let onStartFailed = EventDispatcher()
   let onRestoreRequested = EventDispatcher()
 
-  /// The developer errors only the native side sees, which JS rethrows out of band.
+  /// Developer errors that JS rethrows, since no promise is waiting for them.
   let onDeveloperError = EventDispatcher()
 
-  /// The prop only **sets the intent**, which lives in the projection: `autoEnter`, `start()` and
-  /// `stop()` all designate the same arming.
+  /// The armed state lives in the projection, shared with `start()` and `stop()`.
   ///
-  /// The guard on `oldValue` covers the host remounting — Fast Refresh, coming back to a route.
-  /// Fabric sets all of the new host's props at mount, `autoEnter: false` included: without it, a
-  /// remounting host would disarm what a `start()` had armed.
+  /// Without the `oldValue` check, a remounting host would set `autoEnter: false` and undo an earlier
+  /// `start()`.
   var autoEnter = false {
     didSet {
       guard autoEnter != oldValue else { return }
@@ -36,7 +29,6 @@ public class ExpoPictureInPictureView: ExpoView {
     }
   }
 
-  /// Held by the projection, like the arming: there is one window, so there is one answer.
   var reviveBackgroundRenderers = false {
     didSet {
       PipProjection.shared.revivesBackgroundRenderers = reviveBackgroundRenderers
@@ -50,7 +42,7 @@ public class ExpoPictureInPictureView: ExpoView {
     }
   }
 
-  /// The window takes only the **shape** of this size: iOS picks the scale freely.
+  /// iOS uses only the aspect ratio of this size and picks the scale itself.
   var windowContentSize: CGSize {
     guard let windowAspectRatio, windowAspectRatio > 0 else { return bounds.size }
     return CGSize(width: bounds.height * windowAspectRatio, height: bounds.height)
@@ -59,12 +51,8 @@ public class ExpoPictureInPictureView: ExpoView {
   weak var projectionHost: UIView?
 
   public override func layoutSubviews() {
-    // Yoga keeps setting this view's frame from the original tree. While it is projected, the host on
-    // the window side has the last word — and it speaks through bounds, centre and a scale transform
-    // (`PipProjectionHost.layoutSubviews`). Assigning `frame` here would be read through that scale:
-    // UIKit resizes the bounds behind the projection's back, the Yoga-placed children stay pinned to
-    // the top-left, and the picture sits off-centre in the window. Ask the window side to lay out
-    // again instead.
+    // Yoga keeps laying this view out while it is in the window. Do not set `frame` here: the window host
+    // applies a scale transform, and a frame set through it changes the bounds and shifts the content.
     if let projectionHost {
       projectionHost.setNeedsLayout()
     }
@@ -73,17 +61,8 @@ public class ExpoPictureInPictureView: ExpoView {
     PipProjection.shared.updateWindowRatio()
   }
 
-  /// Says who holds the view on every move — the only instrument that shows the mechanism at work,
-  /// and the oracle for an unmount that reached the view while it was still projected.
-  ///
-  /// It is also the one point both directions of mounting go through, Fabric recycling included,
-  /// hence the host tracking kept here. The identity test covers remounting — the new host announces
-  /// itself before the old one leaves, and the old one then has nothing to clear.
-  ///
-  /// **A move always ends on a non-nil superview**, projection included. Whether UIKit announces the
-  /// implicit removal before the insertion therefore does not have to be settled: the whole move fits
-  /// in one synchronous call on the main thread, and arming, which runs there too, cannot slip in to
-  /// read a passing `nil`.
+  /// Tracks the mounted host for both mounting and unmounting, Fabric recycling included. On a remount
+  /// the new host arrives before the old one leaves, hence the identity check.
   public override func willMove(toSuperview newSuperview: UIView?) {
     let name = { (view: UIView?) in view.map { String(describing: type(of: $0)) } ?? "nil" }
     PipTrace.shared.log("view/willMove/from=\(name(superview))/to=\(name(newSuperview))")
@@ -97,10 +76,8 @@ public class ExpoPictureInPictureView: ExpoView {
     super.willMove(toSuperview: newSuperview)
   }
 
-  /// **Never arm inside the mount tick**: on the first layout the slot measures 0×0 three times out
-  /// of three, and an earlier run even found the view not to exist yet. Arming therefore waits for a
-  /// layout pass that has laid down a non-zero rectangle inside a window — which is also the
-  /// condition iOS re-reads in order to open the window.
+  /// The first layout pass measures 0×0, so wait for a real size inside a window. iOS requires the same
+  /// before it opens Picture in Picture.
   func armIfPossible() {
     guard PipProjection.shared.isArmed, window != nil, bounds.width > 0, bounds.height > 0 else {
       return

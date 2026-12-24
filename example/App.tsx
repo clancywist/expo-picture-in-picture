@@ -5,16 +5,12 @@ import { Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 
 const RUN = 'demo';
 
-// Enough for the window to be open and stable before the unmount, and for the host to be back before
-// the next backgrounding.
+// Long enough for the window to settle before the unmount, and for the host to be back in time.
 const CYCLE_MS = 3000;
 
 const yesNo = (value: boolean) => (value ? 'yes' : 'no');
 
-// The two extreme shapes from the measurements, plus the imposed ratio that has to take precedence over
-// them. **Sizes are given by their ratio, never by their scale**: iOS keeps only the shape and picks the
-// window's size itself, so a 100 × 250 thumbnail proves exactly what 120 × 300 proved — and leaves the
-// commands within reach on a small screen.
+// Two extreme shapes, then an explicit ratio that must win over the slot's. iOS keeps only the ratio.
 const SHAPES = [
   { name: 'default slot', shape: null, aspectRatio: undefined },
   { name: 'flat bar', shape: { height: 72 }, aspectRatio: undefined },
@@ -22,8 +18,7 @@ const SHAPES = [
   { name: 'imposed ratio', shape: null, aspectRatio: 2 },
 ] as const;
 
-// The content mounts and unmounts children every second because that is the only way to do it with the
-// window open and the app in the background, where no tap from the operator can reach.
+// Mounts and unmounts children on its own, because nobody can tap while the app is in the background.
 function Ticker() {
   const [tick, setTick] = useState(0);
 
@@ -50,9 +45,8 @@ function Ticker() {
   );
 }
 
-// The probe for the `rAF` pathology, mounted **inside the projected content** — that is where it counts.
-// It drives no step: it *is* the variable being measured, and its rate is read from the trace while the
-// neighbouring run, probe off, gives the CPU of the same rendering with no loop.
+// Runs a requestAnimationFrame loop inside the projected content and records its rate, to compare the
+// CPU use with and without it.
 function RafProbe() {
   useEffect(() => {
     let frames = 0;
@@ -106,25 +100,21 @@ export default function App() {
   const [rafProbe, setRafProbe] = useState(false);
   const shape = SHAPES[shapeIndex];
 
-  // What the app **reads** of the state, and not what the native side publishes: the analysis matches the
-  // two, and that is where the verdict on the KVO → event → hook chain comes from.
+  // The analysis checks these reads against what the native side published.
   useEffect(() => {
     void unstable_trace.mark(
       `state/js/poss=${pip.isPossible ? 1 : 0}/act=${pip.isActive ? 1 : 0}`
     );
   }, [pip]);
 
-  // The host stays mounted above this screen, otherwise the run would confuse guarantee 5 with
-  // unmounting the host, which is a different guarantee.
+  // The host stays mounted: this tests navigation, not unmounting.
   const navigate = () => {
     const next = route === 'home' ? 'elsewhere' : 'home';
     setRoute(next);
     void unstable_trace.tap(`route/${next}`);
   };
 
-  // The gesture the disarming run measures, and the one that exercises imperative arming. What is judged
-  // is not what it does on screen — **nothing**, the app being in the foreground, and that is expected —
-  // but what happens, or does not, on the next backgrounding.
+  // Nothing visible happens here. The result shows the next time the app goes to the background.
   const togglePin = () => {
     const next = !pinned;
     setPinned(next);
@@ -133,9 +123,7 @@ export default function App() {
       try {
         await (next ? PictureInPicture.start() : PictureInPicture.stop());
       } catch (error) {
-        // The prefix matters: without it, a regression in this very run would read as an ordinary journal
-        // line. The host may have been unmounted in the meantime — command 5 does that for three seconds
-        // — but nothing says that is the only thing that could have failed.
+        // The prefix tells a failure apart from an ordinary journal line.
         setJournal(`failed: ${(error as Error).message}`);
         return;
       }
@@ -147,8 +135,7 @@ export default function App() {
     })();
   };
 
-  // The shape is changed **with the window closed**: the ratio is re-read while the view is with the app,
-  // and it is the next opening that shows what iOS made of it.
+  // Change the shape while the window is closed: the ratio is read again only then.
   const cycleShape = () => {
     const next = (shapeIndex + 1) % SHAPES.length;
     setShapeIndex(next);
@@ -173,11 +160,8 @@ export default function App() {
     void unstable_trace.tap(`unmount/${next ? 'armed' : 'disarmed'}`);
   };
 
-  // Unmounting the host with the window open requires being in the background, where **no tap from the
-  // operator can reach**: the gesture is armed before leaving the app, and the window opening is what
-  // triggers it. The timer does not drive the run, it *is* the gesture being measured — if it freezes,
-  // then PiP did not hold the process, and the analysis will say so instead of keeping quiet. The host
-  // comes back afterwards, otherwise the app would have no anchor left to arm.
+  // Nobody can tap while the app is in the background, so opening the window triggers the unmount. The
+  // host then comes back, or there would be nothing left to arm.
   const unmountHost = () => {
     setHostMounted(false);
     setJournal('host unmounted with the window open — the guard has the floor');
@@ -187,17 +171,14 @@ export default function App() {
     }, CYCLE_MS);
   };
 
-  // The easiest developer error to make: arming while the host is not there. It is judged on screen, in
-  // the journal — what is measured is the message itself, which has to name the cause and the fix.
+  // Shows the error a developer gets when arming with no host mounted.
   const armWithoutHost = () => {
     void unstable_trace.tap('arm/without-host');
     setHostMounted(false);
     setArmingWithoutHost(true);
   };
 
-  // The call comes from an effect and not from the button: Fabric's unmount transaction is queued on the
-  // main queue during the commit, and `start()` only gets there afterwards. Arming from the button would
-  // target a host the native side still holds.
+  // Called from an effect so that it runs after Fabric has unmounted the host.
   useEffect(() => {
     if (!armingWithoutHost) return;
 
@@ -243,9 +224,7 @@ export default function App() {
     <SafeAreaView style={styles.screen}>
       <StatusBar style="light" />
 
-      {/* The anchor sits at a fixed place and never goes inside a scrolling view: reaching a command must
-          not be able to move the variable being measured. Two of the prototype's runs measured "off
-          screen" while believing they measured "on screen" for having forgotten this. */}
+      {/* Kept outside any scroll view: scrolling would move the anchor during a run. */}
       {hostMounted ? (
         <PictureInPicture
           autoEnter

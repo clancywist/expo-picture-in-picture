@@ -6,8 +6,8 @@ on:
   pull_request:
 
 jobs:
-  # Seams B and C. Seam A — the five mechanism guarantees — requires a physical device and does not
-  # run here: PiP does not work at all on the simulator.
+  # Type and JS tests only. Picture in Picture does not work on the simulator, so the native behavior
+  # must be tested on an iPhone: see AGENTS.md.
   check:
     runs-on: ubuntu-latest
     steps:

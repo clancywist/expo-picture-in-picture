@@ -7,8 +7,7 @@ jest.mock('expo-modules-core', () => ({ requireNativeModule: mockRequireNativeMo
 
 beforeEach(() => jest.resetModules());
 
-// The name requested here has to be exactly the `Name(...)` of the Swift module: a mismatch breaks no
-// build and throws `Cannot find native module` on the first launch on device.
+// Must match `Name(...)` in the Swift module. A mismatch still builds and fails only on the device.
 describe('native module', () => {
   it('requests the module under the name declared on the Swift side', async () => {
     await import('../src/ExpoPictureInPictureModule');
@@ -23,8 +22,7 @@ describe('native module', () => {
     expect(nativeModule.isPictureInPictureSupported()).toBe(true);
   });
 
-  // Expo Go, a prebuild not re-run, a `pod install` not run: all three arrive here in the same shape.
-  // The original message names none of the three, and none of them is fixed the way the others are.
+  // Expo Go, a missing prebuild and a missing `pod install` all fail with the same original error.
   it('names the causes and their fixes when the native module is missing', async () => {
     mockRequireNativeModule.mockImplementationOnce(() => {
       throw new Error("Cannot find native module 'ExpoPictureInPicture'");

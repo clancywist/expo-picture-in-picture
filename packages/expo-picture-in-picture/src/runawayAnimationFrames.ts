@@ -2,13 +2,10 @@ import { AppState } from 'react-native';
 
 import { watchPipState } from './usePictureInPicture';
 
-// **This probe counts, it does not re-pace — a reasoned decision, not to be undone in the belief it
-// is a fix.** Re-pacing the loop onto the display would be the obvious "correction", and it would
-// require patching a global belonging to the host app, for all of its code and not only for the
-// projected content. That intervention is not the library's to make. Full reasoning in `SPEC.md` §4.7.
+// Warns, and deliberately does not throttle: that would mean patching a global of the host app for all
+// of its code, not only for the projected content.
 
-// No screen goes above 120 Hz, and a runaway loop is three orders of magnitude higher: there is
-// nothing in between to adjudicate, so this threshold does not need fine tuning.
+// Screens stop at 120 Hz and a runaway loop is about a thousand times faster, so any value between works.
 const RUNAWAY_PER_SECOND = 400;
 
 const WINDOW_MS = 1000;
@@ -17,7 +14,7 @@ let original: typeof globalThis.requestAnimationFrame | null = null;
 let calls = 0;
 let since = 0;
 
-/** Once per run, never once per episode: repeated on every opening it would stop being read. */
+/** Warn once per app run. */
 let warned = false;
 
 function warn(rate: number): void {
@@ -32,7 +29,7 @@ function warn(rate: number): void {
   );
 }
 
-/** Counted at *scheduling* time and not on the callback: a loop schedules one per turn. */
+/** Counts scheduling rather than callbacks: a loop schedules one frame per turn. */
 function countScheduling(): void {
   calls += 1;
 
@@ -53,10 +50,8 @@ function countScheduling(): void {
 function install(): void {
   if (original || warned) return;
 
-  // Captured in the closure, not read back from the module: a loop already running keeps the
-  // reference it had at the start and goes on calling the probe after it is removed. Fetching the
-  // original through the module would then find `null`, and the loop would die on a probe that no
-  // longer exists — a crash caused by the instrument, in the one case it observes.
+  // Captured in the closure: a loop that is already running may keep calling this wrapper after
+  // `uninstall()` has cleared `original`.
   const scheduleFrame = globalThis.requestAnimationFrame;
   original = scheduleFrame;
   calls = 0;
@@ -76,9 +71,8 @@ function uninstall(): void {
 }
 
 /**
- * Only counts while the window is open **and** the app is in the background: that is the only
- * conjunction in which the pathology exists. In the foreground, rAF is paced normally and counting
- * every one of its calls would be paying for a probe for nothing.
+ * Counts only while the window is open and the app is in the background, the only state where
+ * `requestAnimationFrame` runs unpaced.
  */
 export function watchRunawayAnimationFrames(): () => void {
   let projecting = false;

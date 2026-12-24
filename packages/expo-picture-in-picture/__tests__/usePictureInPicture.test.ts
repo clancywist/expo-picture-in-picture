@@ -13,8 +13,7 @@ jest.mock('expo-modules-core', () => ({
   }),
 }));
 
-// This seam has no renderer — `useSyncExternalStore` is therefore stubbed here, which gives a hold on
-// both halves of the contract: what the hook returns, and what React wakes up.
+// No renderer here: the stub exposes both what the hook returns and when React is notified.
 let store: { subscribe: (reader: () => void) => () => void; getSnapshot: () => PipState };
 
 jest.mock('react', () => ({
@@ -25,8 +24,7 @@ jest.mock('react', () => ({
   },
 }));
 
-// The state lives in a module store, not in a context: every test has to start from a fresh store, or
-// a previous test's state would already be readable.
+// The store is module-level, so each test loads a fresh copy.
 beforeEach(() => {
   jest.resetModules();
   mockAddListener.mockReset();
@@ -52,8 +50,7 @@ describe('projection state', () => {
     expect(await readState()).toEqual({ isSupported: true, isPossible: true, isActive: false });
   });
 
-  // PiP does not work at all on the simulator, and an incapable device is not a passing condition: the
-  // app must be able to hide its feature instead of disabling it.
+  // The app must be able to tell a permanent limit from a temporary one.
   it('names an incapable device, simulator included', async () => {
     mockIsSupported.mockReturnValue(false);
 
