@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-24
 
-- README: four live examples and more ideas of what to build.
+Documentation only. The code is the same as in 0.1.0.
+
+- The README shows four live examples and more ideas of what to build.
 
 ## 0.1.0 - 2026-12-24
 

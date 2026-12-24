@@ -1,6 +1,6 @@
 {
   "name": "expo-picture-in-picture",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Put any React Native view in the iOS Picture in Picture window. Live, not a video.",
   "main": "src/index.ts",
   "types": "src/index.ts",
