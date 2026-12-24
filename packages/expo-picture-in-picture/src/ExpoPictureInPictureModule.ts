@@ -1,4 +1,5 @@
-import { requireNativeModule } from 'expo-modules-core';
+import { requireNativeModule } from 'expo';
+import { Platform } from 'react-native';
 
 export type NativePipFlags = {
   isPossible: boolean;
@@ -25,6 +26,23 @@ export type NativePictureInPictureModule = {
   tracePath(): string;
 };
 
+/** Lets a cross-platform app import the library everywhere: Picture in Picture is just unsupported. */
+const unsupportedPlatformModule: NativePictureInPictureModule = {
+  isPictureInPictureSupported: () => false,
+  getState: () => ({ isPossible: false, isActive: false }),
+  addListener: () => ({ remove: () => {} }),
+  start: async () => {},
+  stop: async () => {},
+  finishRestore: async () => {},
+  prepareUnmount: async () => {},
+  traceEnable: async () => '',
+  traceDisable: async () => {},
+  traceReset: async () => {},
+  traceMark: async () => {},
+  traceTap: async () => {},
+  tracePath: () => '',
+};
+
 /**
  * Expo Go and an unlinked module fail with the same `Cannot find native module`, but need different
  * fixes. Throws at import, because nothing in the library works without the module.
@@ -43,4 +61,4 @@ function requireModuleOrExplain(): NativePictureInPictureModule {
   }
 }
 
-export default requireModuleOrExplain();
+export default Platform.OS === 'ios' ? requireModuleOrExplain() : unsupportedPlatformModule;

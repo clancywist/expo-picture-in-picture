@@ -48,7 +48,8 @@ npx expo run:ios --device
 ```
 
 You need Expo SDK 57 or later, a development build (not Expo Go) and **a real iPhone**: Picture in
-Picture does not work on the simulator.
+Picture does not work on the simulator. On Android and web, your view renders in place and `isSupported` is
+`false`, so you can share the code.
 
 ## Quick start
 
@@ -65,7 +66,7 @@ function Counter() {
     return () => clearInterval(id);
   }, []);
 
-  return <Text style={{ color: 'white', fontSize: 48 }}>{seconds}</Text>;
+  return <Text style={{ backgroundColor: 'black', color: 'white', fontSize: 48 }}>{seconds}</Text>;
 }
 
 export default function App() {
@@ -75,7 +76,7 @@ export default function App() {
     <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
       <PictureInPicture
         autoEnter
-        style={{ height: 120, backgroundColor: 'black' }}
+        style={{ height: 120 }}
         placeholder={<Text>Playing in the floating window</Text>}>
         <Counter />
       </PictureInPicture>
@@ -89,7 +90,7 @@ Run it, go to the home screen, and the counter follows you.
 
 > [!IMPORTANT]
 > `autoEnter` and `start()` **arm** the window. It opens when the user leaves the app, never while your
-> app is on screen.
+> app is on screen. It stays open if the user returns with the app switcher, until they tap or close it.
 
 ### Let the user turn it on
 
@@ -145,6 +146,7 @@ Works in any component and updates by itself.
 
 - **The window is not interactive.** A tap brings the user back to your app.
 - **The content is scaled, not laid out again.** Design it at a small, fixed size.
+- **The window background is black.** `style` stays in the app, so give the content its own colors.
 - **Locking the iPhone pauses it.** iOS suspends the app after about 10 seconds. The window then keeps its
   last image and continues after unlock.
 - **There is one window for the whole system.** Another app's window can prevent yours from opening.

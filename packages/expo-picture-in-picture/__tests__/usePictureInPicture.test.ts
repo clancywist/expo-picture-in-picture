@@ -5,7 +5,9 @@ const mockIsSupported = jest.fn(() => true);
 const mockGetState = jest.fn(() => ({ isPossible: false, isActive: false }));
 const mockAddListener = jest.fn();
 
-jest.mock('expo-modules-core', () => ({
+jest.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
+
+jest.mock('expo', () => ({
   requireNativeModule: () => ({
     isPictureInPictureSupported: mockIsSupported,
     getState: mockGetState,
