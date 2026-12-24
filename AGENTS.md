@@ -24,6 +24,8 @@ These are the contract. A change that breaks one is a breaking change:
 ## Invariants
 
 - Move the component view itself, never its children or a wrapper. Fabric checks each child's parent.
+- Keep the native view alone in its `collapsable={false}` parent. Fabric unmounts by index, so a sibling
+  would crash while the view is in the window.
 - Keep `useLayoutEffect` with empty deps in `useUnmountGuard`. A passive effect runs too late.
 - Never call `startPictureInPicture()`. Automatic start is the only path.
 - Destroy the controller to disarm. `stopPictureInPicture()` closes the window but leaves it armed.
@@ -49,6 +51,8 @@ empty window.
 | 4 | Tap `5 · unmount the host on open`, go to the home screen, wait 6 s | No crash; the counter is back in the app |
 | 5 | Open the window, return with the app switcher, tap `4 · navigate elsewhere` | The window stays open |
 | Disarm | Tap `6 · unpin`, go to the home screen | No window opens |
+| Removed host | Tap `10 · remove the host`, go to the home screen | No window opens |
+| Placeholder | Open the window, return with the app switcher, tap the window | No crash; the placeholder gives way to the counter |
 
 For measurements, record a trace with buttons 1 to 3, pull it with `npm run trace:pull` and read it with
 `npm run trace:read -- <file>`.

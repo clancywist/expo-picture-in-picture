@@ -76,6 +76,15 @@ public class ExpoPictureInPictureView: ExpoView {
     super.willMove(toSuperview: newSuperview)
   }
 
+  /// The host left the view tree. Checked after the move, because moving to or from the window also
+  /// changes the superview.
+  public override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    if superview == nil {
+      PipProjection.shared.hostDidUnmount(self)
+    }
+  }
+
   /// The first layout pass measures 0×0, so wait for a real size inside a window. iOS requires the same
   /// before it opens Picture in Picture.
   func armIfPossible() {

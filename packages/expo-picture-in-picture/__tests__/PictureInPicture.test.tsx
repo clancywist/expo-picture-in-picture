@@ -56,8 +56,13 @@ function childrenOf(host: ReactElement): [ReactElement, ReactElement | null] {
   return host.props.children;
 }
 
+/** The view that holds the native view's place while it is in the window. */
+function slotOf(host: ReactElement): ReactElement {
+  return childrenOf(host)[0];
+}
+
 async function render(props: Record<string, unknown>): Promise<ReactElement> {
-  return childrenOf(await renderHost(props))[0];
+  return slotOf(await renderHost(props)).props.children;
 }
 
 /** The placeholder is a separate component — it has to be called to see what it renders. */
@@ -121,6 +126,18 @@ describe('projection host', () => {
     const element = await render({});
 
     expect(() => element.props.onStop({ nativeEvent: {} })).not.toThrow();
+  });
+});
+
+// Fabric unmounts by index and asserts it. While the native view is in the window, any sibling would
+// have the wrong index, so the native view must be the only child of a view that Fabric cannot flatten.
+describe('isolation of the native view', () => {
+  it('has no sibling, even with a placeholder', async () => {
+    const slot = slotOf(await renderHost({ placeholder: 'placeholder' }));
+
+    expect(slot.type).toBe('View');
+    expect(slot.props.collapsable).toBe(false);
+    expect(slot.props.children.type).toBe('NativeView');
   });
 });
 

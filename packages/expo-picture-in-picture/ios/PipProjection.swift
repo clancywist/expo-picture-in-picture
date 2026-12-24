@@ -66,6 +66,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   }
 
   private var projection: Projection?
+  private var isMovingHost = false
   private var restoreCompletion: ((Bool) -> Void)?
 
   private var possibleObservation: NSKeyValueObservation?
@@ -317,7 +318,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     let index = parent.subviews.firstIndex(of: host) ?? 0
     projection = Projection(parent: parent, index: index, frame: host.frame)
     host.projectionHost = projectionHost
-    projectionHost.addSubview(host)
+    moveHost { projectionHost.addSubview(host) }
     PipTrace.shared.log("pip/projected/idx=\(index)/children=\(host.subviews.count)")
   }
 
@@ -340,8 +341,25 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
 
     // Siblings may have been removed in the meantime.
     let index = min(projection.index, parent.subviews.count)
-    parent.insertSubview(host, at: index)
+    moveHost { parent.insertSubview(host, at: index) }
     PipTrace.shared.log("pip/restored/idx=\(index)")
+  }
+
+  /// Keeps `hostDidUnmount` from mistaking the library's own moves for an unmount.
+  private func moveHost(_ move: () -> Void) {
+    isMovingHost = true
+    move()
+    isMovingHost = false
+  }
+
+  /// Destroys the controller of an unmounted host. iOS would otherwise open an empty window the next
+  /// time the app goes to the background. The armed state is kept for the next host.
+  func hostDidUnmount(_ view: ExpoPictureInPictureView) {
+    guard !isMovingHost, view === host else { return }
+    // Or `disarm()` would put the unmounted view back in the app.
+    projection = nil
+    view.projectionHost = nil
+    disarm()
   }
 
   /// React is about to unmount the host: move the view back first.
