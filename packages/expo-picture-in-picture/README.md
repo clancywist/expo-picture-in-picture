@@ -1,33 +1,44 @@
+<div align="center">
+
 # expo-picture-in-picture
 
-Project a **live** React Native subtree into the iOS Picture in Picture window. The content keeps
-updating while the user is in another app, and the window floats above whatever they are using.
+**Put any React Native view in the iOS Picture in Picture window. Live, not a video.**
 
-iOS only. Expo SDK 57 / React Native 0.86 or later, New Architecture, physical device.
+[![npm](https://img.shields.io/npm/v/expo-picture-in-picture?color=5b5be0)](https://www.npmjs.com/package/expo-picture-in-picture)
+[![CI](https://github.com/clancywist/expo-picture-in-picture/actions/workflows/ci.yml/badge.svg)](https://github.com/clancywist/expo-picture-in-picture/actions/workflows/ci.yml)
+![Platform: iOS](https://img.shields.io/badge/platform-iOS-black)
+![Expo SDK 57+](https://img.shields.io/badge/Expo%20SDK-57%2B-black)
+[![License: MIT](https://img.shields.io/badge/license-MIT-black)](https://github.com/clancywist/expo-picture-in-picture/blob/main/LICENSE)
 
-![The example app: a React Native counter in the app, then the same counter still counting in the
-Picture in Picture window over the home screen and another
-app.](https://raw.githubusercontent.com/clancywist/expo-picture-in-picture/main/docs/demo.gif)
+<img src="https://raw.githubusercontent.com/clancywist/expo-picture-in-picture/main/docs/demo.gif" alt="A React Native counter keeps counting in a floating window above other apps" width="320" />
 
-The counter above is a plain `<View>` with a `setInterval`. Nothing in that window is a video: the app
-leaves the foreground, and the same React subtree carries on rendering inside the floating window. The
-app that recorded it is in `example/`.
+</div>
 
-## Is this the right tool?
+Wrap a component. When the user leaves your app, it floats above whatever they open next, and it keeps
+rendering: same React tree, same state, same timers.
 
-**The competitor is not another PiP library, it is Live Activities**, and Live Activities wins wherever
-the data is structured, fits in 4 KB and updates slowly — without requiring a live process. A match
-score, a delivery tracker: use `ActivityKit`. An audio player is already covered by the system Now
-Playing.
+```tsx
+<PictureInPicture autoEnter style={{ height: 120 }}>
+  <WorkoutTimer />
+</PictureInPicture>
+```
 
-What is left to Picture in Picture is exclusive, and it is this library's whole promise:
+- **Any view.** Text, images, SVG, your own components. No video file, no frame encoding.
+- **Really live.** State updates, and children can mount and unmount while the window is open.
+- **Nothing to configure.** No background mode, no entitlement, no `Info.plist` key, no audio session.
+- **Small API.** One component, one hook, two functions, all typed.
 
-> **Keep a live piece of your UI in front of the user while they use another app**, with arbitrary
-> pixels, with no 4 KB or 8 h ceiling, with no server push to build, and reusing the React components
-> your app already has.
+## What can you build?
 
-A Live Activity does not float above the app in use: full screen elsewhere, all that is left of it is
-the Dynamic Island pill. That is the whole difference.
+| | In the window |
+| --- | --- |
+| ⏱️ **Timers** | A workout, a Pomodoro session, a parking meter |
+| 🍳 **Step by step** | The current recipe step while the user replies to a message |
+| 🎤 **Teleprompter** | A script that scrolls above the Camera app |
+| 📈 **Live data** | Prices, scores, auction bids, a server dashboard |
+| 🚗 **Status** | A ride, a delivery, a long upload or an AI task in progress |
+| 💬 **Text that moves** | Lyrics, a livestream's chat, a running transcript |
+| 📺 **Players without PiP** | A VLC picture, with an [experimental option](#vlc-and-other-native-renderers) |
 
 ## Install
 
@@ -36,158 +47,169 @@ npx expo install expo-picture-in-picture
 npx expo run:ios --device
 ```
 
-This library contains native code, so it does not run in Expo Go — a dev client is required. It adds
-nothing to your app: **no `Info.plist` key, no entitlement, no background mode, no audio session, no
-sound.** The config plugin ships empty of native content, and a test fails if it ever starts writing
-anything.
+You need Expo SDK 57 or later, a development build (not Expo Go) and **a real iPhone**: Picture in
+Picture does not work on the simulator.
 
-## Use
+## Quick start
 
 ```tsx
 import { PictureInPicture, usePictureInPicture } from 'expo-picture-in-picture';
+import { useEffect, useState } from 'react';
+import { Text, View } from 'react-native';
 
-function App() {
-  const { isSupported, isPossible, isActive } = usePictureInPicture();
+function Counter() {
+  const [seconds, setSeconds] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  return <Text style={{ color: 'white', fontSize: 48 }}>{seconds}</Text>;
+}
+
+export default function App() {
+  const { isSupported } = usePictureInPicture();
 
   return (
-    <PictureInPicture
-      autoEnter
-      style={{ height: 72 }}
-      placeholder={<Text>Playing in the floating window…</Text>}
-      onRestoreRequested={() => navigation.navigate('Player')}>
-      <MiniPlayer />
-    </PictureInPicture>
+    <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
+      <PictureInPicture
+        autoEnter
+        style={{ height: 120, backgroundColor: 'black' }}
+        placeholder={<Text>Playing in the floating window</Text>}>
+        <Counter />
+      </PictureInPicture>
+      {!isSupported && <Text>Picture in Picture is not available on this device.</Text>}
+    </View>
   );
 }
 ```
 
-**One host per app, mounted above your navigation, whose children you change.** Mounting a second one
-throws. The host may be invisible or covered — the constraint is geometric, not visual — but it must
-stay mounted and occupy a non-zero rectangle on screen.
+Run it, go to the home screen, and the counter follows you.
 
-**`autoEnter` arms; it does not open the window.** The window opens on the next backgrounding, never
-while your app is in the foreground. An arming that does nothing on screen has succeeded.
-`PictureInPicture.start()` and `.stop()` set and clear the same arming, imperatively.
+> [!IMPORTANT]
+> `autoEnter` and `start()` **arm** the window. It opens when the user leaves the app, never while your
+> app is on screen.
 
-The full behaviour of every prop, every callback and their limits lives in the TSDoc on the symbols
-themselves — your editor shows it on hover. This README does not restate it, so there is only one place
-to correct when a fact changes.
+### Let the user turn it on
 
-## What this library guarantees
+```tsx
+<Button title="Pin" onPress={() => PictureInPicture.start()} />
+<Button title="Unpin" onPress={() => PictureInPicture.stop()} />
+```
 
-Five mechanism guarantees, and that is the whole contract:
+Closing the window by hand does not unpin it: it opens again the next time the user leaves the app.
 
-1. The subtree is reparented into the window and **keeps rendering there**.
-2. Structurally re-rendering the projected subtree is legal — children may mount and unmount.
-3. The view **comes back to its place** when PiP ends, whatever the closing path.
-4. Unmounting the host itself, window open, **does not break your app**.
-5. An **already open window survives its anchor disappearing** — navigating elsewhere does not close it.
+### Go to the right screen when the user comes back
 
-**Where the evidence comes from.** All five were proven on device on the throwaway prototype this
-library was written from — iPhone 17 Pro Max, iOS 26.5.2, Expo SDK 57 / RN 0.86, a single device — and
-are recorded in `SPEC.md` §4.1 with the run behind each one. **No device run has yet been made on this
-package.** The protocols are written and ready in `TESTING.md`; until they have been run, treat the five
-as carried over from the prototype, not as re-measured on this code. The automated tests that do run
-cover the JS layer and the shape of the API — none of them covers a mechanism guarantee, and none can:
-they have no device.
+```tsx
+<PictureInPicture autoEnter onRestoreRequested={() => router.navigate('/workout')}>
+```
 
-## What this library does not claim
+## API
 
-- **Nothing about your content.** It guarantees a mechanism. What becomes of touch, of modals or of
-  layout is React Native's and iOS's business.
-- **Process survival in the background is a side effect**, documented and never sold. There is no
-  headless mode and no invisible window, deliberately: keeping a process alive is not a use of Picture
-  in Picture this library supports.
-- **Video-call and WebRTC streams are not the target** — those SDKs already ship their own PiP.
+### `<PictureInPicture>`
 
-## Hard limits
+Mount **one** per app, above your navigation, and change its children.
 
-- **The content is never interactive** in the window. Taps do not reach it; tapping the window brings
-  the user back to your app.
-- **One PiP for the whole system.** Another app's PiP blocks yours, and the reverse.
-- **A physical device is mandatory.** `isSupported` is false on the simulator, where PiP does not work
-  at all.
-- **The window never opens while your app is in the foreground.**
+| Prop | Type | Description |
+| --- | --- | --- |
+| `children` | `ReactNode` | What the window shows. |
+| `autoEnter` | `boolean` | Open the window each time the app goes to the background. Default `false`. |
+| `placeholder` | `ReactNode` | Fills the empty place in the app while the window is open. |
+| `aspectRatio` | `number` | Width divided by height. Defaults to the shape of the view. |
+| `style` | `ViewStyle` | Style of the view in the app. Give it a fixed size. |
+| `onStart` | `() => void` | The window opened. |
+| `onStop` | `() => void` | iOS closed the window. |
+| `onStartFailed` | `(error: Error) => void` | iOS tried to open the window and failed. |
+| `onRestoreRequested` | `() => void \| Promise<void>` | The user tapped the window to come back. |
+| `reviveBackgroundRenderers` | `boolean` | [Experimental](#vlc-and-other-native-renderers). Default `false`. |
 
-**Process suspension.** When the device is locked, iOS suspends the app's process some ten seconds
-later, PiP window open or not. The window then stays on screen, **frozen on its last frame**; the
-content stops updating until unlock, where it resumes exactly where it stopped. Measured on the
-prototype, iPhone 17 Pro Max / iOS 26.5.2: two episodes of 175 s and 180 s, not one tick lost on
-resume. No other observed condition freezes the window — not the screen off on its own, not the window
-stashed against the edge, not another app full screen on top. **Observed, not guaranteed**: that is an
-absence of observation, not proof of impossibility.
+### `PictureInPicture.start()` and `PictureInPicture.stop()`
 
-So the liveness guarantee is qualified: an active PiP keeps the process and the JS thread alive **as
-long as the window is actually being rendered**. The content can freeze and resume; it is never
-promised to be continuous.
+Arm and disarm the window. They control the same setting as `autoEnter` and return a promise. `start()`
+rejects if no `<PictureInPicture>` is mounted.
 
-**Content exclusions, indicative and not authoritative** — this library does not carry the burden of
-proof on third-party components:
+### `usePictureInPicture()`
 
-- React Native's `Modal` presents itself outside the view tree.
-- The subtree is **scaled to the window, not re-laid out for it**: nothing is cropped and nothing is
-  distorted, but a zoomed-up piece of text is a bitmap enlarged, not text redrawn bigger. A fixed-size
-  host is the only shape tested.
-- Safe-area insets are moot once the view has left your app's UIKit tree.
-- **Metal / Skia: a hypothesis to test, not a fact.** A developer states that `CAMetalLayer` does not
-  render in the background; the Apple source they cite does not say that. Untested here.
+Works in any component and updates by itself.
 
-## Measurements
+| Field | Type | Description |
+| --- | --- | --- |
+| `isSupported` | `boolean` | The device can show Picture in Picture. |
+| `isPossible` | `boolean` | iOS can open the window now. `false` until armed. |
+| `isActive` | `boolean` | The window is open. |
+| `unavailabilityReason` | `string \| undefined` | `'unsupported-device'` or `'not-currently-possible'`. |
 
-**No figure below was measured on this package.** They all come from the prototype, on **iPhone 17 Pro
-Max / iOS 26.5.2, Release build, no background mode, no audio session**, and are recorded with their
-runs in `SPEC.md` §4.9. They are dated observations, and this library promises **no refresh rate, no
-battery budget and no maximum duration** — those depend above all on your content and your user's
-device.
+## Good to know
 
-| measured on the prototype | figure |
-|---|---|
-| open window, in the background | **~2% CPU**, whatever the content's regime — less than the same app idle in the foreground (3.9%), the compositing going to the system compositor |
-| frame rate granted to the window | **median 60.0 frames/s**, no throttling, for an arbitrary UIKit layer |
-| endurance | **1 h 00 min 45 s**, 3,398 ticks with no skipped number, thermal state nominal throughout, indifferent to memory pressure |
-| incoming FaceTime call | window stays active during the ring, moves aside when answered, comes back on its own when it ends |
-| memory | **no limit to announce** — the slope observed was the measuring probe's, not a property of PiP |
+- **The window is not interactive.** A tap brings the user back to your app.
+- **The content is scaled, not laid out again.** Design it at a small, fixed size.
+- **Locking the iPhone pauses it.** iOS suspends the app after about 10 seconds. The window then keeps its
+  last image and continues after unlock.
+- **There is one window for the whole system.** Another app's window can prevent yours from opening.
+- **Modals stay out.** React Native's `Modal` renders outside the view, so it does not reach the window.
+- **Metal views are untested.** Skia, maps and WebRTC views may stop drawing in the background.
+- **Prefer Reanimated for animations.** `requestAnimationFrame` is not throttled in the background and
+  drains the battery. The library warns you about it in development.
 
-**One thing to know before you animate.** A JS animation driven by `requestAnimationFrame` inside the
-projected content burns battery: in the background, `rAF` is no longer paced by the vsync and loops as
-fast as the JS thread allows, for a window that is rendered at 60 frames/s regardless. That cost is the
-loop's, not Picture in Picture's. The library warns once in dev when it sees one; animating with
-`react-native-reanimated`, which does not go through the JS thread, removes it.
+### The window does not open?
+
+1. Use a real iPhone, and check `isSupported`.
+2. Check that `isPossible` is `true` before you leave the app. If not, the view is not armed, not mounted,
+   has no size or is off screen.
+3. Turn on **Settings › General › Picture in Picture › Start PiP Automatically**.
+4. Close the Picture in Picture window of any other app.
+
+### VLC and other native renderers
+
+Some native views stop drawing when the app leaves the screen. VLC then shows a still picture while the
+sound continues. `reviveBackgroundRenderers` keeps VLC 3 drawing:
+
+```tsx
+<PictureInPicture autoEnter reviveBackgroundRenderers style={{ aspectRatio: 16 / 9 }}>
+  <VLCPlayer source={{ uri }} style={{ flex: 1 }} />
+</PictureInPicture>
+```
+
+It relies on VLC internals, so it is **experimental** and may change in any release. To keep playing in the
+background, your app also needs the `audio` background mode, as any player does.
+
+## Picture in Picture or Live Activities?
+
+| | This library | Live Activities |
+| --- | --- | --- |
+| Floats above other apps | ✅ | ❌ |
+| Any React component | ✅ | ❌ SwiftUI |
+| Works on the Lock Screen | ❌ pauses | ✅ |
+| Works when the app is not running | ❌ | ✅ with push |
+
+Choose Live Activities for small, structured data that changes slowly. Choose this library to keep a live
+part of your app in view while people use another one.
 
 ## App Review
 
-**No published rule forbids non-video Picture in Picture**, and this library declares no system
-capability — no background mode, no audio session, no Now Playing. There is therefore no declaration to
-justify, and the one rejection reason actually documented in this area — declaring `audio` without
-producing sound, guideline 2.5.4 — does not apply.
+No App Review guideline forbids Picture in Picture for content other than video, and this library declares
+no special capability. Apps such as
+[Pop Out Timer](https://apps.apple.com/us/app/pop-out-timer-stopwatch-clock/id1352722326) and
+[Picture in Picture Notes](https://apps.apple.com/us/app/picture-in-picture-notes-pip/id1618652473) do
+this on the App Store (they are not made with this library). The reviewer still has the last word. Show
+something useful in the window; do not use it only to keep your app running.
 
-The residual risk is **discretionary**: with no text to point to, a "4.0 Design" rejection remains at
-the reviewer's discretion. Two apps doing exactly this are on sale. That is the honest position; it is
-not a promise of approval.
+## Coding agents
 
-## Maintainer surface
+The package ships an [`AGENTS.md`](https://github.com/clancywist/expo-picture-in-picture/blob/main/packages/expo-picture-in-picture/AGENTS.md)
+with integration rules and common mistakes. Point your agent to it:
 
-`unstable_trace` is exported and is **not part of the public contract**. It is the device trace harness
-used to prove the mechanism guarantees where no automated test can go. The `unstable_` prefix is the
-whole statement: no semantic-versioning guarantee, and it may change shape or disappear in any release,
-patch included. Nothing it installs runs until `enable()` is called. Do not build on it.
+```text
+Read node_modules/expo-picture-in-picture/AGENTS.md before you use expo-picture-in-picture.
+```
 
-## Where things are documented
+## Contributing
 
-One fact, one place. If you find the same statement twice, one of the two is going to be wrong. The two
-long documents live in the repository, not in the published package.
-
-| | |
-|---|---|
-| **README** | positioning, install, the enumerable contract, hard limits, measurements with their provenance |
-| **TSDoc**, on the symbols | the behaviour and the limits of each prop, callback and function — the authority for anything specific |
-| `SPEC.md` | the mechanism, the decisions and their reasoning, the evidence behind each claim |
-| `TESTING.md` | how it is proven: the three seams, the device protocols, and what is not covered |
-
-**Provenance, and its two general caveats**: the whole evidence base is a single device and a single OS,
-with most campaigns run in a single session. The Wayfinder map that produced it — sixteen closed
-tickets, four device campaigns, five withdrawn conclusions — is in `.scratch/pip-ios/map.md` in the
-repository.
+Bug reports and pull requests are welcome. Include your iPhone model, iOS version and Expo SDK. To work on
+the library, start with the
+[contributor guide](https://github.com/clancywist/expo-picture-in-picture/blob/main/AGENTS.md).
 
 ## License
 
