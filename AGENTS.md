@@ -59,4 +59,5 @@ For measurements, record a trace with buttons 1 to 3, pull it with `npm run trac
 
 ## Release
 
-Update `version` and `CHANGELOG.md` in the package, then publish from the package directory.
+1. Update `version` and `CHANGELOG.md` in the package, and merge to `main`.
+2. Push a tag that matches the version, such as `v0.1.1`. `.github/workflows/publish.yml` publishes to npm.
