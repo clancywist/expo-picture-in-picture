@@ -26,8 +26,7 @@ jest.mock('../src/usePictureInPicture', () => ({
 const IDLE: PipState = { isSupported: true, isPossible: true, isActive: false };
 const PROJECTING: PipState = { isSupported: true, isPossible: true, isActive: true };
 
-// Time is driven here: the probe judges a rate, and a rate read off the real clock would make the
-// verdict depend on the speed of the machine running the suite.
+// Fake clock: the probe measures a rate, which must not depend on the machine running the tests.
 let now = 0;
 
 let scheduled: (() => void)[];
@@ -60,7 +59,6 @@ function project(): void {
   publishAppState('background');
 }
 
-/** A loop that schedules one rAF per turn, over `seconds` seconds of clock time. */
 function loop(calls: number, seconds: number): void {
   for (let n = 0; n < calls; n += 1) {
     now += (seconds * 1000) / calls;
@@ -80,8 +78,7 @@ describe('runaway animation loop probe', () => {
     expect(warnings[0]).toContain('react-native-reanimated');
   });
 
-  // 60 Hz, 120 Hz: a paced loop is not the pathology, and calling it out would teach the developer to
-  // stop reading this library's warnings.
+  // Warning about a normally paced loop would teach developers to ignore the warning.
   it('leaves a screen-paced loop alone', async () => {
     await watch();
     project();
@@ -101,8 +98,7 @@ describe('runaway animation loop probe', () => {
     expect(warnings).toHaveLength(1);
   });
 
-  // In the foreground rAF is paced normally: counting every one of its calls would be paying for a
-  // probe for nothing, and with the window closed there is no live JS thread to watch.
+  // Loops are paced in the foreground, and the JS thread is not kept alive with the window closed.
   it('counts nothing until the window is open in the background', async () => {
     const original = globalThis.requestAnimationFrame;
     await watch();
@@ -133,8 +129,7 @@ describe('runaway animation loop probe', () => {
     expect(globalThis.requestAnimationFrame).toBe(original);
   });
 
-  // The probe installs itself on a global belonging to the host app: the only failure mode that matters
-  // here is that it stays there.
+  // The probe patches a global of the host app, so it must always remove itself.
   it('gives its rAF back to the app when it stops', async () => {
     const original = globalThis.requestAnimationFrame;
     const stop = await watch();
@@ -157,10 +152,7 @@ describe('runaway animation loop probe', () => {
     expect(callback).toHaveBeenCalled();
   });
 
-  // A loop already running holds its own reference to the function as it was when it started, and
-  // nothing obliges it to re-read the global on every turn. So it goes on calling the probe after the
-  // probe is removed: the probe must stay a pass-through, and not go looking for an original it gave
-  // back.
+  // A running loop may keep its reference to the wrapper, which must go on working after removal.
   it('still honours rAF calls taken while it was installed', async () => {
     await watch();
     project();
@@ -174,8 +166,7 @@ describe('runaway animation loop probe', () => {
     expect(callback).toHaveBeenCalled();
   });
 
-  // Once the warning is out, the probe has nothing left to say — and counting every call of a loop
-  // running at 119,000 turns/s is not free, dev build or not.
+  // Counting every call of a runaway loop is not free, so the probe stops after its warning.
   it('removes itself as soon as it has warned', async () => {
     const original = globalThis.requestAnimationFrame;
     await watch();

@@ -2,18 +2,11 @@ import AVKit
 import ExpoModulesCore
 import UIKit
 
-/// It receives the projected view **before** any layout pass, while its own bounds are still zero: a
-/// frame set once at insertion time would stay at zero and the window would look empty. Hence the
-/// reframing on every pass rather than at insertion.
+/// Holds the projected view inside the window. The view arrives while the bounds are still zero, so
+/// its geometry is set on every layout pass rather than on insertion.
 final class PipProjectionHost: UIView {
-  /// The projected view's size in the app, taken before the window imposes its own.
-  ///
-  /// **Resizing the projected view is not enough, and that is the whole of
-  /// [#1673](https://github.com/react-native-webrtc/react-native-webrtc/issues/1673).** Its children
-  /// hold the frames Yoga computed against the app's geometry, and no shadow tree can be relaid out
-  /// from here — so a view merely resized to the window shows the top-left corner of its content at
-  /// full size. The subtree is therefore **scaled and centred** rather than resized, which needs the
-  /// size it was laid out against.
+  /// The view's size in the app. Its children keep the frames Yoga computed for that size and cannot be
+  /// laid out again from here, so the view is scaled and centered. Resizing it would crop the content.
   private var naturalSize: CGSize?
 
   override func didAddSubview(_ subview: UIView) {
@@ -29,8 +22,7 @@ final class PipProjectionHost: UIView {
       let natural = naturalSize.map { $0.width > 0 && $0.height > 0 ? $0 : bounds.size } ?? bounds.size
       let scale = min(bounds.width / natural.width, bounds.height / natural.height)
 
-      // Reset first: `bounds` is read through the current transform, so setting one over another
-      // compounds the scale on every pass.
+      // Reset first, or the scale compounds on every pass.
       subview.transform = .identity
       subview.bounds = CGRect(origin: .zero, size: natural)
       subview.transform = CGAffineTransform(scaleX: scale, y: scale)
@@ -39,8 +31,7 @@ final class PipProjectionHost: UIView {
   }
 }
 
-/// What AVKit knows about the projection, and nothing more. Device support is not part of it: that is
-/// a capability read once, not a state that changes.
+/// The state AVKit can change. Device support is separate because it never changes.
 struct PipStateFlags: Equatable {
   let isPossible: Bool
   let isActive: Bool
@@ -50,9 +41,8 @@ struct PipStateFlags: Equatable {
   }
 }
 
-/// Imperative arming with no host mounted is a **developer error**: the library does not know what to
-/// arm, and no amount of waiting will fix it. Environment unavailability, by contrast, never throws —
-/// it is read from the state.
+/// Thrown when `start()` is called with no host mounted: waiting cannot fix it. Unavailable Picture in
+/// Picture never throws; the app reads it from the state.
 final class MissingHostException: Exception {
   override var reason: String {
     "start() found no mounted <PictureInPicture> host. Mount the host before arming — above the "
@@ -60,7 +50,7 @@ final class MissingHostException: Exception {
   }
 }
 
-/// One host per app, therefore one projection: the target of an arming call is unambiguous.
+/// The single projection of the app. There is one host, so arming needs no target.
 final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   static let shared = PipProjection()
 
@@ -84,11 +74,9 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   private var revivalTimer: Timer?
   private var revivedViews = -1
 
-  /// **Opt-in, off by default** — the `reviveBackgroundRenderers` prop. Waking renderers that switch
-  /// themselves off in the background re-enables GPU work they disable on purpose, and it wakes
-  /// anything in the projected subtree that answers `applicationStateChanged:`, not VLC alone. An app
-  /// whose projected content is such a renderer (a VLC player) turns it on knowingly; nobody else pays
-  /// for it. Main thread only, like everything the view props reach.
+  /// Set by the `reviveBackgroundRenderers` prop. Off by default: it turns GPU work back on that a
+  /// renderer stopped on purpose, in any projected view that implements `applicationStateChanged:`.
+  /// Main thread only.
   var revivesBackgroundRenderers = false {
     didSet {
       guard revivesBackgroundRenderers != oldValue else { return }
@@ -103,8 +91,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   private let stateLock = NSLock()
   private var published = PipStateFlags(isPossible: false, isActive: false)
 
-  /// The published state, not AVKit's: JS reads it synchronously from its own thread, whereas a
-  /// controller may only be read on the main thread.
+  /// A copy of the AVKit state that JS can read from its own thread.
   var state: PipStateFlags {
     stateLock.lock()
     defer { stateLock.unlock() }
@@ -113,17 +100,11 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
 
   var onStateChange: ((PipStateFlags) -> Void)?
 
-  /// **One arming intent for the whole app.** `autoEnter`, `start()` and `stop()` all three set it,
-  /// because there is only one native mechanism underneath. Holding it here rather than on the view
-  /// is what makes the three surfaces inseparable: left on the prop, the next layout pass would undo
-  /// a `stop()` — the host still says `autoEnter` — and disarming would not last until the next
-  /// backgrounding, which is the only thing it promises.
-  ///
-  /// Main thread only: it is read from layout and from the module functions, all of which run there.
+  /// Shared by `autoEnter`, `start()` and `stop()`. It lives here rather than on the view, where the next
+  /// layout pass would undo a `stop()`. Main thread only.
   private(set) var isArmed = false
 
-  /// A device capability, not a passing condition: it is read once, and arming is retried on every
-  /// layout pass until it succeeds.
+  /// A device capability: it never changes, so read it once.
   private lazy var isSupported: Bool = {
     let supported = AVPictureInPictureController.isPictureInPictureSupported()
     if !supported {
@@ -132,22 +113,15 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     return supported
   }()
 
-  /// Arms auto-inline. Callable repeatedly, including on every layout pass.
+  /// Safe to call on every layout pass.
   ///
-  /// **The library sets, delegates and reads no audio session, and that is a decision.** AVKit does
-  /// not appropriate the session on `AVPictureInPictureVideoCallViewController` — unlike
-  /// `AVPlayerViewController`, where it cuts the user's music and takes over Now Playing without a
-  /// single sound being emitted. Activating one would add no capability and would reopen the only
-  /// App Store rejection reason actually documented in this area: declaring audio without producing
-  /// sound.
+  /// Never touches the audio session, on purpose: AVKit does not take it over for a video-call content
+  /// source, and activating one could interrupt the user's music.
   func arm(host: ExpoPictureInPictureView) {
     guard isSupported else { return }
 
-    // A remounted host — Fast Refresh, coming back to a route — is a **different view**. An already
-    // armed controller would keep as its anchor the one that just died, and would never open
-    // anything again without anything signalling it. Comparing the host rather than merely testing
-    // for the presence of a controller is what makes arming idempotent without freezing it onto a
-    // dead view.
+    // Compare hosts rather than checking for a controller: a remounted host is a new view, and a
+    // controller tied to the old one would never open again.
     guard self.host !== host else { return }
 
     let callViewController = AVPictureInPictureVideoCallViewController()
@@ -163,8 +137,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
       projectionHost.bottomAnchor.constraint(equalTo: root.bottomAnchor)
     ])
 
-    // `AVPictureInPictureVideoCallViewController` is a bare `UIViewController` with no API of its
-    // own: `preferredContentSize` is the only lever on the window's size.
+    // The only way to influence the window's size.
     callViewController.preferredContentSize = host.windowContentSize
 
     let source = AVPictureInPictureController.ContentSource(
@@ -174,14 +147,8 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     let controller = AVPictureInPictureController(contentSource: source)
     controller.delegate = self
 
-    // **Reasoned decision, not to be undone in the belief it is a simplification:
-    // `startPictureInPicture()` is never called.** The library sets this flag and nothing else.
-    //
-    // The explicit call has only ever been proven on a root anchor, a configuration the library
-    // never has — the host is structurally the slot. With anchor = slot, one run saw the explicit
-    // call on its own open no window at all, unexplained. And it offers no extra capability: no
-    // foreground opening, no one-shot command. A code path with no benefit and incomplete evidence
-    // gets deleted, not tested.
+    // Do not add a call to `startPictureInPicture()`. It proved unreliable when the source view is not the
+    // root view, which is always the case here, and it cannot open the window in the foreground anyway.
     controller.canStartPictureInPictureAutomaticallyFromInline = true
 
     self.callViewController = callViewController
@@ -189,12 +156,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     self.controller = controller
     self.host = host
 
-    // **KVO, never polling**: these two booleans change without the library having any say — an
-    // anchor coming back into the viewport raises `isPictureInPicturePossible` on its own. Observing
-    // them is the only way to keep the app's state current without paying for a loop.
-    //
-    // `.initial` publishes the fresh controller's state without a second code path having to do it;
-    // it fires during `observe`, therefore **after** the assignments above and never before.
+    // `.initial` publishes the new controller's state right away, once the properties above are set.
     possibleObservation = controller.observe(
       \.isPictureInPicturePossible, options: [.initial, .new]
     ) { [weak self] _, _ in self?.publishState() }
@@ -208,12 +170,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
       controller.isPictureInPicturePossible ? 1 : 0))
   }
 
-  /// Sets or clears the arming intent, wherever it comes from.
-  ///
-  /// Arming takes effect immediately when the host is already laid out: waiting for the next layout
-  /// pass would make arming depend on an event that has no reason to come. When it is not — anchor
-  /// still 0×0, outside a window — arming does not fail for it: it is simply picked up again on the
-  /// first pass that lays down a rectangle.
+  /// Arms at once if the host already has a size; otherwise its next layout pass does it.
   func setArmed(_ armed: Bool) {
     guard armed != isArmed else { return }
     isArmed = armed
@@ -225,36 +182,24 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     }
   }
 
-  /// Imperative arming — `MissingHostException` carries what throws here, and what never throws.
   func armImperatively() throws {
     guard ExpoPictureInPictureView.current != nil else { throw MissingHostException() }
     setArmed(true)
   }
 
-  /// Disarms — that is, undoes the subscription, and does not close the window.
+  /// Destroys the controller. `stopPictureInPicture()` is not enough: it closes the window, which then
+  /// opens again the next time the app goes to the background.
   ///
-  /// **`stopPictureInPicture()` does not disarm.** It closes the current window, by way of the
-  /// restore delegate, and the window **reopens on the next backgrounding**: one arming reopens the
-  /// window on every backgrounding, indefinitely, and survives a close requested by the user.
-  /// Without this path, the user who unpins can never be rid of it. **Destroying the controller is
-  /// the only real disarming established**, and that is what this code does.
-  ///
-  /// **`onStop` is not fired from here, and that is a decision.** That event says iOS closed the
-  /// window; disarming is the app's own act, and it does not need to be told the news. Firing one
-  /// here would also double up with whatever a controller's end-of-life `didStop` might still
-  /// deliver — what becomes of the window when it is destroyed is not established.
+  /// Does not send `onStop`, which reports a close by iOS. The app already knows it disarmed.
   private func disarm() {
     guard controller != nil else { return }
 
     stopRevival()
 
-    // The view goes home **before** the controller dies: `didStop` would no longer come for it, and
-    // it would be left orphaned in a dead window. This path is idempotent, and this second caller is
-    // the reason it has to stay that way.
+    // Before the controller goes away: `didStop` may never come, and the view would stay in a dead window.
     restoreProjectedView()
 
-    // A restore request left unanswered would hold iOS up and, once the controller is destroyed, its
-    // continuation would outlive the thing it was meant to close.
+    // iOS may still be waiting for an answer.
     finishRestore()
 
     controller?.canStartPictureInPictureAutomaticallyFromInline = false
@@ -265,18 +210,13 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     projectionHost = nil
     self.host = nil
 
-    // The observations die with the controller: without this publication, the app would be left on
-    // the last state of a controller that no longer exists.
+    // The observations are gone, so nothing else would publish this change.
     publishState()
 
     PipTrace.shared.log("pip/disarmed")
   }
 
-  /// Reads the requested shape again — the slot may have been resized, the app may have imposed a
-  /// ratio.
-  ///
-  /// **Never while projecting**: `bounds` is then the PiP window's and not the slot's, and deriving
-  /// the ratio from it would make it chase itself on every pass.
+  /// Skipped while projecting: `bounds` is then the window's size, not the slot's.
   func updateWindowRatio() {
     guard let callViewController, let host, host.projectionHost == nil else { return }
 
@@ -287,10 +227,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     PipTrace.shared.log(String(format: "pip/ratio/%.0fx%.0f", size.width, size.height))
   }
 
-  /// Publishes the state to the app — **main thread only**, which is where KVO and AVKit live.
-  ///
-  /// An unchanged state writes nothing and emits nothing: the observable is event-driven, and
-  /// republishing an identical value would re-render the app's tree for nothing.
+  /// Emits only on change, to avoid re-rendering the app for nothing. Main thread only.
   private func publishState() {
     let flags = PipStateFlags(
       isPossible: controller?.isPictureInPicturePossible ?? false,
@@ -308,29 +245,17 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     onStateChange?(flags)
   }
 
-  /// Re-arms renderers that switch themselves off when the app leaves the foreground.
+  /// Wakes renderers that stop drawing when the app leaves the foreground.
   ///
-  /// VLC's `VLCOpenGLES2VideoView` (VLC 3.0, `modules/video_output/ios.m`) sets `_appActive = NO` on
-  /// `willResignActive` and on `didEnterBackground`, and `makeCurrent:withGL:` then returns `NO`
-  /// straight away. That becomes `VLC_EGENERIC`, so `vout_display_opengl_Prepare` and
-  /// `vout_display_opengl_Display` are both skipped: **the frame is decoded and thrown away undrawn**.
-  /// The clock, the demuxer and the audio output are untouched, which is exactly the shape of the
-  /// symptom — a still picture over running sound. Projection causes none of it; the view is
-  /// defending itself against the rule on background GPU work, without knowing a PiP window is open.
+  /// Written for VLC 3.0's `VLCOpenGLES2VideoView` (`modules/video_output/ios.m`), which drops every
+  /// frame once it is notified of the background while its audio keeps playing. Both notifications are
+  /// needed, in this order: the first restores its GL flag, the second its active flag.
   ///
-  /// The gate is fed only by notifications, and the two "on" branches are plain assignments, so it
-  /// can be re-armed from outside. **Both are needed, in this order**: `willEnterForeground` restores
-  /// `_eaglEnabled`, which `didEnterBackground` cleared along with the GL context, and only
-  /// `didBecomeActive` puts `_appActive` back — the foreground branch deliberately does not.
+  /// Sent directly to the projected views, never posted: a real notification would tell `AppState` and
+  /// every other observer that the app is active.
   ///
-  /// Sent to the projected subtree only, never posted app-wide: posting these for real would tell
-  /// React Native's `AppState`, and every other observer in the app, that a backgrounded app is
-  /// active.
-  ///
-  /// Repeating rather than one-shot, because the app's own `didEnterBackground` observer runs after
-  /// projection and would undo a single pass — and because a renderer created while backgrounded
-  /// needs the same treatment. VLC's initialiser returns `nil` outright in that case, so a player
-  /// started from inside the window has no video view at all; that one this cannot repair.
+  /// Repeated because the renderer's own background notification arrives after projection and undoes a
+  /// single pass. It cannot help a VLC view created in the background, whose initializer returns `nil`.
   private func reviveBackgroundRenderers() {
     guard let host else { return }
 
@@ -361,7 +286,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     guard revivalTimer == nil else { return }
     revivedViews = -1
 
-    // `.common` so it survives a scroll in whatever is on screen above the window.
+    // `.common` keeps the timer firing during scrolling.
     let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
       self?.reviveBackgroundRenderers()
     }
@@ -375,8 +300,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     revivalTimer = nil
   }
 
-  /// Moves the **component view itself** into the window, never its children — see
-  /// `ExpoPictureInPictureView` for what makes that move legal.
+  /// Moves the component view itself, never its children. See `ExpoPictureInPictureView`.
   private func project() {
     guard let host, let projectionHost else { return }
     guard let parent = host.superview else {
@@ -397,25 +321,15 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     PipTrace.shared.log("pip/projected/idx=\(index)/children=\(host.subviews.count)")
   }
 
-  /// Returns the view to its React parent, at its original index — guarantee 3.
-  ///
-  /// **Idempotent, and it must stay that way**: `didStop` is its only caller today, but it also
-  /// arrives when `project()` gave up on `ORPHANED`, and disarming will call it in turn.
-  ///
-  /// The prototype only restored inside its own disarming; since closing can be triggered by the
-  /// user at any moment without the library having any say, the view was left orphaned in a closed
-  /// controller for 2 min 24 s, the React tree holed the whole time.
+  /// Returns the view to its React parent, at its original index. Must stay idempotent: `didStop`,
+  /// disarming and the unmount guard all call it.
   func restoreProjectedView() {
     guard let projection, let host else { return }
     self.projection = nil
     host.projectionHost = nil
 
-    // Fabric only sets the frame again when the shadow tree moves, and it has not moved: the
-    // projection overwrote it on the native side, behind its back. Without restoring it here the
-    // view comes home with the PiP window's dimensions, and the app's screen is not "intact".
-    //
-    // The transform goes first: `frame` is derived through it, so assigning one under the window's
-    // scale would land the view home at the window's size.
+    // Fabric will not set the frame again, since its shadow tree did not change. Reset the transform
+    // first, because `frame` is computed through it.
     host.transform = .identity
     host.frame = projection.frame
 
@@ -424,26 +338,19 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
       return
     }
 
-    // The siblings may have changed during the projection: the original index can now overshoot.
+    // Siblings may have been removed in the meantime.
     let index = min(projection.index, parent.subviews.count)
     parent.insertSubview(host, at: index)
     PipTrace.shared.log("pip/restored/idx=\(index)")
   }
 
-  /// The unmount guard — guarantee 4. React is about to destroy the host: the projected view goes
-  /// home first, and the unmount then proceeds on a view back in its place.
-  ///
-  /// Entry is traced for the eye reading the raw trace, between the two `willMove` lines that show
-  /// the view coming home and then dying. The analysis does not read it: it judges the order of those
-  /// moves, and that is what lets it return a verdict on a library with no guard at all.
+  /// React is about to unmount the host: move the view back first.
   func prepareUnmount() {
     PipTrace.shared.log("pip/unmount/guard")
     restoreProjectedView()
   }
 
-  /// Answers the system. The library **always** answers "restored", after the app's callback: the
-  /// boolean has no observable effect on this route — `false` and `true` are 7 ms apart on the
-  /// `didStop` that follows — and answering is never the app's job.
+  /// Always answers `true`: AVKit closes the window the same way with `false`.
   func finishRestore() {
     guard let completion = restoreCompletion else { return }
     restoreCompletion = nil
@@ -451,10 +358,8 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     completion(true)
   }
 
-  /// Projection happens here and not at the first hint of an opening, because it **removes the app's
-  /// anchor**: the host is both the projected view and the auto-inline source view. An already open
-  /// window survives its anchor disappearing — measured, 51 s of live content with no close. A window
-  /// in the middle of opening has never been observed to survive it.
+  /// Project only now, not in `willStart`: projecting moves the source view, and only a window that is
+  /// already open is known to survive that.
   func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
     PipTrace.shared.log("pip/didStart")
     project()
@@ -464,8 +369,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     host?.onStart()
   }
 
-  /// AVKit tried to open and failed. **It does not come through here when it is the anchor that
-  /// disqualifies** — a limit stated on the prop, in `PictureInPicture.tsx`.
+  /// Not called when the host is unmounted, has no size or is off screen: iOS then reports nothing.
   func pictureInPictureController(
     _ controller: AVPictureInPictureController,
     failedToStartPictureInPictureWithError error: Error
@@ -474,12 +378,8 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     host?.onStartFailed(["message": error.localizedDescription])
   }
 
-  /// The user tapped the window to come back into the app. **There is no "back to the app" button in
-  /// the window: the whole window is that button**, and this delegate is the only notice the app
-  /// gets. The app uses it to navigate; the library is what answers the system.
-  ///
-  /// Until the answer comes, iOS does not close — so `didStop` does not come, so the view stays out
-  /// of the React tree. With no app to notify, we answer straight away.
+  /// The user tapped the window to return to the app. iOS keeps the window open until it gets an answer,
+  /// so answer at once when there is no host to notify.
   func pictureInPictureController(
     _ controller: AVPictureInPictureController,
     restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
@@ -493,8 +393,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     host.onRestoreRequested()
   }
 
-  /// Restoration lives here, and not only on the closing path the library triggers itself: this is
-  /// the one delegate every path goes through.
+  /// Every way of closing the window ends here.
   func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
     PipTrace.shared.log("pip/didStop")
     stopRevival()

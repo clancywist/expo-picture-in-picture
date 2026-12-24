@@ -1,13 +1,7 @@
 /**
- * The config plugin ships **empty of native content**, and that is a commitment, not an oversight.
- *
- * The library requires nothing of the host app: no `Info.plist` key, no entitlement, no background
- * mode, no audio session. An active PiP keeps the process and the JS thread alive all on its own.
- * Declaring `audio` without producing sound is the only App Store rejection reason actually
- * documented in this area (guideline 2.5.4) — with nothing declared here, there is nothing to defend.
- *
- * The plugin exists only as an anchor point and by Expo module convention. A test checks that it
- * returns the config unchanged: making it write a system capability is a regression.
+ * Intentionally returns the config unchanged. The library needs no `Info.plist` key, entitlement or
+ * background mode, and declaring `audio` without playing sound is grounds for rejection (App Review
+ * guideline 2.5.4). A test enforces this.
  */
 function withPictureInPicture(config) {
   return config;

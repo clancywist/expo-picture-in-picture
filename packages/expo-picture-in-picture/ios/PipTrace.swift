@@ -2,16 +2,11 @@ import ExpoModulesCore
 import QuartzCore
 import UIKit
 
-/// Device trace harness. Off by default: none of this runs in a shipped app.
+/// Device trace harness for maintainers. Off by default.
 ///
-/// **The channel is a file written inside the app container, never a network stream.** An HTTP trace
-/// dies with the Wi-Fi, and a trace that stops dead is a perfect imitation of a hang: both streams
-/// cease on the same second and nothing tells them apart. The file survives losing the network and
-/// survives a hung app, as long as every line is synchronised as it is written.
-///
-/// Every line carries a strictly increasing number, the wall clock and a monotonic clock: the number
-/// makes the ordering unambiguous and lost writes visible, and the gap between the two clocks
-/// reveals that the device went to sleep.
+/// Writes to a file in the app container, flushed line by line, because a network trace that stops
+/// looks the same as an app that hangs. Each line has a sequence number, which exposes lost writes, and
+/// two clocks, whose drift shows that the device slept.
 final class PipTrace {
   static let shared = PipTrace()
 
@@ -57,8 +52,7 @@ final class PipTrace {
     if opened { logHeader() }
   }
 
-  /// To be rewritten after every truncation: without it the trace loses device, OS and pid — that
-  /// is, everything that ties a run to a machine.
+  /// Written again after each truncation: it ties the trace to a device, an OS version and a process.
   private func logHeader() {
     let device = UIDevice.current
     log("trace/open/pid=\(ProcessInfo.processInfo.processIdentifier)"
@@ -95,9 +89,7 @@ final class PipTrace {
     return taps
   }
 
-  /// `origin` separates what the native side wrote from what the JS thread wrote. Both land in the
-  /// same file, on the same clock: a JS marker carried by another channel would disappear at exactly
-  /// the moment that channel gives out.
+  /// `origin` is `n` for native and `j` for JS. Both share one file and one clock.
   func log(_ message: String, origin: String = "n") {
     guard isEnabled else { return }
     let wall = clock.string(from: Date())
@@ -111,7 +103,7 @@ final class PipTrace {
       self.seq += 1
       let line = String(format: "%06llu %@ %10.3f %@ %@\n", self.seq, wall, mono, origin, message)
       handle.write(Data(line.utf8))
-      // A hang must not cost more than a single line of trace.
+      // A hang must not lose more than one line.
       try? handle.synchronize()
     }
   }
@@ -165,17 +157,13 @@ private func thermalLabel() -> String {
   }
 }
 
-/// The harness's three instruments, independent by construction.
+/// Three independent instruments, so that a silence can be attributed:
 ///
-/// - the sampler lives on **its own queue**. Sitting on the main run loop it would be starved by the
-///   very saturation it is meant to measure, and would fall silent while leaving a normal-looking
-///   trace — a perfect false negative. An instrument does not contaminate its own measurement.
-/// - the native tick lives on the **main run loop**: its silence says the main thread is blocked,
-///   where the sampler would see nothing.
-/// - the JS tick lives on the **JS thread** and comes from the TypeScript layer.
+/// - the sampler has its own queue, so a busy main thread cannot starve it;
+/// - the native tick runs on the main run loop, so its silence means the main thread is blocked;
+/// - the JS tick runs on the JS thread, from `trace.ts`.
 ///
-/// The analysis cross-checks all three. A silence from the sampler alone is the admission that the
-/// instrument was starved; a silence from all three is a suspended process.
+/// If all three stop, the process was suspended.
 final class PipTraceSampler {
   static let shared = PipTraceSampler()
 
@@ -203,8 +191,7 @@ final class PipTraceSampler {
     link.add(to: .main, forMode: .common)
     displayLink = link
 
-    // `.common` so the tick keeps going during a scroll: without it, its silence would say "main
-    // thread blocked" where the user is merely scrolling.
+    // `.common`, or scrolling would look like a blocked main thread.
     let tick = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
       guard let self else { return }
       self.tickCount += 1
@@ -259,9 +246,8 @@ final class PipTraceSampler {
       n, lag * 1000, fps, load, cpu, footprintMB(), thermalLabel(),
       frameAge, snapshotAge) + snapshot)
 
-    // A round trip to the main thread measures its saturation directly, where the frame count only
-    // says what the system was willing to grant. It also carries the UIKit readings, which can only
-    // be taken from there — `envAge` says whether they have gone stale.
+    // The round trip measures main-thread lag, and carries the UIKit readings that can only be taken
+    // there. `envAge` shows how old they are.
     let sentAt = CACurrentMediaTime()
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }
@@ -278,11 +264,7 @@ final class PipTraceSampler {
     lastAt = now
   }
 
-  /// Anchor and environment readings, available from the main thread only.
-  ///
-  /// The anchor is read **on every sample** and not once at arming time: the operator's gesture must
-  /// not be able to move the variable being measured, and two runs have already measured "off
-  /// screen" while believing they measured "on screen" for want of this continuous reading.
+  /// Reads the host's geometry on every sample, because moving it during a run invalidates the run.
   private static func mainThreadSnapshot() -> String {
     let app = UIApplication.shared
     let scene = app.connectedScenes.compactMap { $0 as? UIWindowScene }.first

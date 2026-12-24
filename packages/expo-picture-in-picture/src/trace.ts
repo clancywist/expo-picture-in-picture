@@ -2,10 +2,7 @@ import { AppState, type NativeEventSubscription } from 'react-native';
 
 import ExpoPictureInPictureModule from './ExpoPictureInPictureModule';
 
-// Device trace harness — maintainer surface, outside the library's public contract. It exists to
-// prove the mechanism guarantees on device, where no automated test can go.
-//
-// Nothing here runs until `enable()` has been called.
+// Device trace harness for maintainers. Not part of the public API; does nothing until `enable()`.
 
 let heartbeat: ReturnType<typeof setInterval> | null = null;
 let appStateSubscription: NativeEventSubscription | null = null;
@@ -16,12 +13,10 @@ async function mark(message: string): Promise<void> {
 }
 
 /**
- * Opens the trace file on the device and starts the three instruments.
+ * Opens the trace file on the device and starts the instruments.
  *
- * The JS heartbeat is a `setInterval`, and this is **the only legitimate use of a JS timer in this
- * harness**: here its freezing *is* the measurement — it says the JS thread has gone quiet. Driving a
- * sequence of steps with the same timer would be the opposite mistake, since it freezes along with the
- * process, in the exact case these runs instrument. Steps are driven by taps, via {@link tap}.
+ * The heartbeat is a `setInterval` on purpose: when it stops, the JS thread has stopped. Never drive
+ * test steps with a timer, which would freeze too; use {@link tap}.
  */
 async function enable(): Promise<string> {
   const path = await ExpoPictureInPictureModule.traceEnable();
@@ -57,7 +52,7 @@ async function reset(): Promise<void> {
   await ExpoPictureInPictureModule.traceReset();
 }
 
-/** Marks an operator tap. Only these markers count as steps in the analysis. */
+/** Marks an operator tap. The analysis counts only these markers as steps. */
 async function tap(name: string): Promise<void> {
   await ExpoPictureInPictureModule.traceTap(name);
 }

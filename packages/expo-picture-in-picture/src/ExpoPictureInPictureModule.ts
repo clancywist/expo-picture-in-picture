@@ -26,12 +26,8 @@ export type NativePictureInPictureModule = {
 };
 
 /**
- * **Expo Go and an unlinked native module look identical from JS**: the module is not there, and
- * `Cannot find native module` names neither cause. They are fixed differently, hence a message that
- * separates them and gives the fix for each.
- *
- * The failure is here at first import, not deferred to the first call: nothing in this library works
- * any more, and learning that at mount time beats learning it when a window should have opened.
+ * Expo Go and an unlinked module fail with the same `Cannot find native module`, but need different
+ * fixes. Throws at import, because nothing in the library works without the module.
  */
 function requireModuleOrExplain(): NativePictureInPictureModule {
   try {

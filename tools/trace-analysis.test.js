@@ -113,8 +113,7 @@ describe('liveness of the three instruments', () => {
     expect(Math.round(silence.seconds)).toBe(61);
   });
 
-  // The harness rule that cost the most: a starved sampler falls silent while leaving a normal-looking
-  // trace. Two live instruments during its silence expose it.
+  // A starved sampler leaves a normal-looking trace; the other two instruments expose it.
   it('exposes a starved sampler while the other two instruments hold', () => {
     const events = healthyRun(10).filter((event) => !/^s\/n=(4|5|6|7)\//.test(event.msg));
 
@@ -213,8 +212,7 @@ describe('window cycle', () => {
     expect(episode.seconds).toBeCloseTo(7.2, 1);
   });
 
-  // The prototype's failure mode: the window closed, the view stayed in the closed controller for
-  // 2 min 24 s, and the React tree stayed holed the whole time without anything crying out.
+  // The window closed but the view never came back to the app.
   it('reports a view left orphaned in a closed controller', () => {
     const report = analyse(buildTrace(projected({ restored: null })));
 
@@ -252,11 +250,8 @@ describe('window cycle', () => {
 });
 
 describe('unmount guard', () => {
-  // The exact order the guard exists to produce: its entry, the view going home, then the Fabric
-  // unmount. That order is the object of the measurement, not the presence of the lines.
-  //
-  // This unmount gets written, so this fixture is a **Release** build's: in Debug the assertion
-  // precedes `removeFromSuperview` and takes the process before the unmount line.
+  // The order the guard must produce: guard, view back in the app, then unmount. This is a Release trace;
+  // in Debug, Fabric's assertion comes first.
   function unmountUnderWindow({ guard = true, restored = 'pip/restored/idx=3', survives = true } = {}) {
     const life = [
       { mono: 2, msg: 'pip/didStart' },
@@ -268,8 +263,7 @@ describe('unmount guard', () => {
       life.push({ mono: 6.02, msg: restored });
     }
     life.push({ mono: 6.03, msg: 'view/willMove/from=RCTViewComponentView/to=nil' });
-    // AVKit only closes afterwards: the auto-inline source has just died. With no guard, the app is
-    // already gone and this `didStop` never arrives.
+    // AVKit closes the window only now, because its source view is gone.
     if (guard) life.push({ mono: 6.1, msg: 'pip/didStop' });
 
     const events = [...healthyRun(12), ...life].sort((a, b) => a.mono - b.mono);
@@ -285,9 +279,7 @@ describe('unmount guard', () => {
     expect(formatReport(report)).toMatch(/1 host unmount\(s\) with the window open → 1 survival/);
   });
 
-  // The counter-test, Release arm: the assertion is compiled out of the binary, the unmount gets
-  // written, and it carries its fault with it — the view had not come home. The analysis reads it in the
-  // order of the lines, expecting nothing of the guard: the verdict holds on a library it was taken out of.
+  // Release without the guard: the unmount is logged while the view is still projected.
   it('reports the view not come home at unmount time, and both failure modes', () => {
     const report = analyse(buildTrace(unmountUnderWindow({ guard: false })));
 
@@ -295,9 +287,7 @@ describe('unmount guard', () => {
     expect(formatReport(report)).toMatch(/Debug.*crashes the app here, in Release.*silently/);
   });
 
-  // The counter-test, Debug arm — the one the device suite runs. The assertion takes the process before
-  // `removeFromSuperview`, so **no unmount line is written at all**: the only signature left is the
-  // trace stopping dead, view still projected.
+  // Debug without the guard: the assertion crashes the app before the unmount is logged.
   it('names the trace cut with the view still projected without pretending to settle it', () => {
     const events = [
       ...healthyRun(12).filter((event) => !/^run\/end/.test(event.msg) && event.mono <= 6),
@@ -312,8 +302,7 @@ describe('unmount guard', () => {
     );
   });
 
-  // A React parent that vanished during the projection leaves the view in the window just as much as a
-  // missing guard: it is the same fault, and it is read on the same line.
+  // If the React parent is gone, the view stays in the window, as it does without the guard.
   it('reports a view that was not put back, React parent gone', () => {
     const report = analyse(
       buildTrace(unmountUnderWindow({ restored: 'pip/restored/PARENT-GONE' }))
@@ -337,9 +326,7 @@ describe('unmount guard', () => {
     expect(formatReport(report)).toMatch(/the unmount guard was not exercised/);
   });
 
-  // Unmounting the host closes the window without anyone asking to come back. Read as a spontaneous
-  // close, that would be a ✗ expected on every guarantee-4 run — and a verdict that cries wolf by
-  // construction stops being read.
+  // Unmounting the host closes the window too; that is not an unexplained close.
   it('does not mistake a window closed by the unmount for a spontaneous close', () => {
     const report = analyse(buildTrace(unmountUnderWindow()));
 
@@ -358,9 +345,7 @@ describe('unmount guard', () => {
   });
 });
 
-// Arming is a permanent subscription: one arming reopens the window on every backgrounding, and it
-// survives a close requested by the user. What is measured here is therefore never the closing of a
-// window — it is what happens on the **next** backgrounding.
+// Disarming is judged by the next time the app goes to the background, not by the window closing.
 describe('disarming', () => {
   function disarmed({ reopens = false, background = true, rearm = false } = {}) {
     const life = [
@@ -384,9 +369,7 @@ describe('disarming', () => {
     expect(formatReport(report)).toMatch(/1 backgrounding\(s\) with no opening at all/);
   });
 
-  // The failure mode this verdict exists to catch: `stopPictureInPicture()` closes the window without
-  // disarming anything, and it comes back on the next backgrounding — indefinitely, with no way for the
-  // user to be rid of it.
+  // `stopPictureInPicture()` closes the window without disarming, so it opens again.
   it('reports a window reopened after the disarming', () => {
     const report = analyse(buildTrace(disarmed({ reopens: true })));
 
@@ -401,8 +384,7 @@ describe('disarming', () => {
     expect(formatReport(report)).toMatch(/the window closing proves nothing by itself/);
   });
 
-  // A run chains several. Judged on the sum of backgroundings, a mute cycle would pass green behind an
-  // exercised one — and the mute cycle is the one that should have been redone.
+  // A total would hide the disarming that was never tested.
   it('does not let an exercised cycle answer for a cycle that measured nothing', () => {
     const report = analyse(
       buildTrace([
@@ -416,8 +398,7 @@ describe('disarming', () => {
     expect(formatReport(report)).toMatch(/2 disarming\(s\), of which 1 followed/);
   });
 
-  // A run that rearms to chain a second cycle will reopen the window, and that is its purpose. Without
-  // bounding each disarming by the rearming that follows it, this verdict would cry wolf.
+  // Arming again is expected to open the window.
   it('does not mistake an opening after a rearming for an undone disarming', () => {
     const report = analyse(buildTrace(disarmed({ rearm: true, reopens: true })));
 
@@ -425,9 +406,7 @@ describe('disarming', () => {
     expect(formatReport(report)).not.toMatch(/was not undone/);
   });
 
-  // What bounds a disarming is an arming **in force**, and not any line that starts with the word. A
-  // refused arming — incapable device — is not one: taking it as such would stop the measurement exactly
-  // where there is nothing that could reopen anything.
+  // Only a successful arming ends the measurement, not one refused on an unsupported device.
   it('does not mistake a refused arming for a rearming', () => {
     const report = analyse(
       buildTrace([
@@ -448,8 +427,7 @@ describe('disarming', () => {
   });
 });
 
-// The state is not measured by a run of its own: every run publishes some, and what is judged is that it
-// reached the app's React tree — the native side changing on its own proves nothing.
+// Checks that the published state reached the React tree.
 describe('observable state', () => {
   function withState(published, { read = published } = {}) {
     const lines = [
@@ -470,8 +448,7 @@ describe('observable state', () => {
     expect(formatReport(report)).toMatch(/state published 2 times and read all the way through/);
   });
 
-  // The KVO → event → store → hook chain broken: the native side keeps up, the app stays behind. Without
-  // this comparison, a state frozen on the app side is indistinguishable from a state that did not move.
+  // The native state changes but the app never sees it.
   it('reports a last state the app never read', () => {
     const report = analyse(
       buildTrace(withState(['poss=1/act=0', 'poss=1/act=1'], { read: ['poss=1/act=0'] }))
@@ -481,8 +458,7 @@ describe('observable state', () => {
     expect(formatReport(report)).toMatch(/is behind AVKit’s/);
   });
 
-  // React coalesces into a single render two publications that fell in the same JS tick: the app then has
-  // nothing to mark for the first one. A verdict that cried wolf about that would stop being read.
+  // React may merge two states published in the same tick.
   it('does not mistake a publication caught up by the next one for lateness', () => {
     const report = analyse(
       buildTrace(
@@ -546,9 +522,7 @@ describe('anchor stability', () => {
     expect(analyse(buildTrace(healthyRun())).anchor.changes).toEqual([]);
   });
 
-  // The anchor disappears from the readings as soon as the host is unmounted — that is all the
-  // guarantee-4 run does. A disappearance is not a move, and reading it as one would drown rule 2 under
-  // ten false lines per cycle.
+  // An unmounted anchor is not a moved one.
   it('does not mistake the anchor disappearing for a move', () => {
     const events = healthyRun(6).map((event) =>
       /^s\/n=(4|5)\//.test(event.msg)
@@ -559,8 +533,7 @@ describe('anchor stability', () => {
     expect(analyse(buildTrace(events)).anchor.changes).toEqual([]);
   });
 
-  // An anchor that still exists but has left its window is still a violation of rule 2: that is exactly
-  // the case two of the prototype's runs measured without noticing.
+  // The anchor still exists but left its window: that is a move.
   it('reports an anchor that still exists but has left its window', () => {
     const events = healthyRun(6).map((event) =>
       /^s\/n=(4|5|6)\//.test(event.msg)

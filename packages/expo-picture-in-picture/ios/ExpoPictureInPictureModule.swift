@@ -7,8 +7,7 @@ public class ExpoPictureInPictureModule: Module {
 
     Events("onStateChange")
 
-    // `[weak self]`: the projection is a singleton that outlives the module, and retaining the module
-    // here would keep it alive past a JS context reload.
+    // `weak`: the projection is a singleton and would keep the module alive after a JS reload.
     OnCreate {
       PipProjection.shared.onStateChange = { [weak self] flags in
         self?.sendEvent("onStateChange", flags.payload)
@@ -19,15 +18,12 @@ public class ExpoPictureInPictureModule: Module {
       AVPictureInPictureController.isPictureInPictureSupported()
     }
 
-    // Synchronous, and read from the JS thread: it returns the last **published** state, never the
-    // controller's, which may only be read on the main thread. This is the seed for a reader that
-    // mounts after a transition — subsequent ones reach it through the event.
+    // Called on the JS thread, so it returns the last published state: the controller itself may only be
+    // read on the main thread.
     Function("getState") { () -> [String: Any] in
       PipProjection.shared.state.payload
     }
 
-    // Imperative arming targets the single host, without the app having any ref to pass. The only
-    // thing that rejects is the developer error — arming with no host mounted.
     AsyncFunction("start") {
       try PipProjection.shared.armImperatively()
     }.runOnQueue(.main)
@@ -36,14 +32,13 @@ public class ExpoPictureInPictureModule: Module {
       PipProjection.shared.setArmed(false)
     }.runOnQueue(.main)
 
-    // On the module and not on the view: the view that matters is the projected one, and the app has
-    // no ref to it.
+    // On the module because the app has no ref to the projected view.
     AsyncFunction("finishRestore") {
       PipProjection.shared.finishRestore()
     }.runOnQueue(.main)
 
-    // Async, and that is established: the layout cleanup that calls it runs before Fabric queues its
-    // unmount transaction on this same queue, so this block gets there ahead of it.
+    // The JS layout cleanup calls this before Fabric queues its unmount on the same queue, so this block
+    // runs first.
     AsyncFunction("prepareUnmount") {
       PipProjection.shared.prepareUnmount()
     }.runOnQueue(.main)
@@ -64,7 +59,7 @@ public class ExpoPictureInPictureModule: Module {
       }
     }
 
-    // Trace harness — maintainer surface, off by default. See `PipTrace.swift`.
+    // Trace harness for maintainers, off by default. See `PipTrace.swift`.
 
     AsyncFunction("traceEnable") { () -> String in
       PipTrace.shared.enable()
@@ -85,9 +80,7 @@ public class ExpoPictureInPictureModule: Module {
       PipTrace.shared.log(message, origin: "j")
     }
 
-    // Drive a run by taps and not by a deferred sequence: a `setTimeout` freezes along with the
-    // process, exactly the case these runs instrument. The tap counter sits here so the analysis only
-    // takes as a step what was actually tapped.
+    // Test steps are driven by taps because a `setTimeout` freezes when iOS suspends the process.
     AsyncFunction("traceTap") { (name: String) in
       PipTrace.shared.log("tap/\(PipTrace.shared.nextTap())/\(name)", origin: "j")
     }
