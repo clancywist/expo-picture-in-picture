@@ -1,6 +1,6 @@
-import { requireNativeViewManager } from 'expo-modules-core';
+import { requireNativeView } from 'expo';
 import { useEffect, useLayoutEffect, type ComponentType, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
 import ExpoPictureInPictureModule from './ExpoPictureInPictureModule';
 import type { PictureInPictureProps } from './PictureInPicture.types';
@@ -14,7 +14,7 @@ type NativeMessageHandler = (event: { nativeEvent: { message: string } }) => voi
 type NativeViewProps = Pick<PictureInPictureProps, 'children' | 'style'> & {
   autoEnter: boolean;
   reviveBackgroundRenderers: boolean;
-  windowAspectRatio?: number;
+  windowAspectRatio: number | undefined;
   onStart: NativeEventHandler;
   onStop: NativeEventHandler;
   onStartFailed: NativeMessageHandler;
@@ -94,8 +94,12 @@ function reportDeveloperError(message: string): void {
   });
 }
 
+function PlainView({ children, style }: NativeViewProps) {
+  return <View style={style}>{children}</View>;
+}
+
 const NativeView: ComponentType<NativeViewProps> =
-  requireNativeViewManager<NativeViewProps>('ExpoPictureInPicture');
+  Platform.OS === 'ios' ? requireNativeView<NativeViewProps>('ExpoPictureInPicture') : PlainView;
 
 /** Separate component so that state changes re-render the placeholder, not the projected subtree. */
 function Placeholder({ children }: { children: ReactNode }) {
@@ -172,9 +176,9 @@ async function start(): Promise<void> {
 
 /**
  * Disarms the window: it no longer opens when the app goes to the background. If the window is open,
- * the content returns to the app.
+ * the content returns to the app and `onStop` is not called.
  *
- * Closing the window by hand does not disarm it. `onStop` is not guaranteed to fire after this call.
+ * Closing the window by hand does not disarm it.
  */
 async function stop(): Promise<void> {
   await ExpoPictureInPictureModule.stop();

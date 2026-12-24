@@ -1,6 +1,7 @@
 # Using expo-picture-in-picture
 
-iOS only. Shows a live React Native view in the system Picture in Picture window. This file covers what the
+Shows a live React Native view in the iOS Picture in Picture window. On Android and web it renders the
+children in place and `isSupported` is `false`, so shared code can import it. This file covers what the
 types do not tell you; props are documented in `src/PictureInPicture.types.ts`.
 
 **Arming** is the core idea. `autoEnter`, `PictureInPicture.start()` and `PictureInPicture.stop()` all set
@@ -25,11 +26,13 @@ check and report it as untested until they do.
 
 - **One host.** A second mounted `<PictureInPicture>` throws. Lift the host up instead of adding one per
   screen.
-- **Call `stop()` when the feature ends.** The armed state belongs to the app, not to the host: it outlives
-  an unmounted host and applies to the next one. Setting `autoEnter={false}` in the same update as the
-  unmount is not enough, because the native view never receives it.
-- **Read `isActive` for state.** `onStop` means that iOS closed the window; `stop()` may close it without
-  that event.
+- **Pair `start()` with `stop()`.** An arming by `start()` outlives the host and applies to the next one.
+  `autoEnter` ends when its host unmounts.
+- **Put `<Suspense>` inside the host, not above it.** Hiding the host pulls the content out of an open
+  window, which stays black.
+- **Style the content, not only the host.** The host's `style` stays in the app; the window shows the
+  children on black.
+- **Read `isActive` for state.** `onStop` fires when iOS closes the window, not after `stop()`.
 - **Design for scaling.** The content is scaled from its size in the app, not laid out again. Changes to
   `aspectRatio` apply the next time the window opens.
 - **Animate with `react-native-reanimated`.** A `requestAnimationFrame` loop runs unthrottled in the

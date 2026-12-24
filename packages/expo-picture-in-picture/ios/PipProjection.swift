@@ -63,6 +63,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     weak var parent: UIView?
     let index: Int
     let frame: CGRect
+    let parentSize: CGSize
   }
 
   private var projection: Projection?
@@ -203,6 +204,8 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     // iOS may still be waiting for an answer.
     finishRestore()
 
+    // A late callback must not act on the next controller.
+    controller?.delegate = nil
     controller?.canStartPictureInPictureAutomaticallyFromInline = false
     possibleObservation = nil
     activeObservation = nil
@@ -316,7 +319,7 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     }
 
     let index = parent.subviews.firstIndex(of: host) ?? 0
-    projection = Projection(parent: parent, index: index, frame: host.frame)
+    projection = Projection(parent: parent, index: index, frame: host.frame, parentSize: parent.bounds.size)
     host.projectionHost = projectionHost
     moveHost { projectionHost.addSubview(host) }
     PipTrace.shared.log("pip/projected/idx=\(index)/children=\(host.subviews.count)")
@@ -333,6 +336,10 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
     // first, because `frame` is computed through it.
     host.transform = .identity
     host.frame = projection.frame
+    // The slot was resized in the meantime, for example by a rotation. The host always fills it.
+    if let slot = projection.parent?.bounds, slot.size != projection.parentSize {
+      host.frame = slot
+    }
 
     guard let parent = projection.parent else {
       PipTrace.shared.log("pip/restored/PARENT-GONE")
@@ -353,9 +360,16 @@ final class PipProjection: NSObject, AVPictureInPictureControllerDelegate {
   }
 
   /// Destroys the controller of an unmounted host. iOS would otherwise open an empty window the next
-  /// time the app goes to the background. The armed state is kept for the next host.
+  /// time the app goes to the background.
+  ///
+  /// `autoEnter` leaves with its host, or a next host with `autoEnter: false` would be armed: its prop
+  /// equals the default, so it is never applied. An arming by `start()` is kept.
   func hostDidUnmount(_ view: ExpoPictureInPictureView) {
-    guard !isMovingHost, view === host else { return }
+    guard !isMovingHost else { return }
+    if view.autoEnter, ExpoPictureInPictureView.current == nil {
+      isArmed = false
+    }
+    guard view === host else { return }
     // Or `disarm()` would put the unmounted view back in the app.
     projection = nil
     view.projectionHost = nil

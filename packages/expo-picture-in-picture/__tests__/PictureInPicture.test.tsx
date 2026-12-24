@@ -1,14 +1,14 @@
 import type { ReactElement } from 'react';
 
-const mockRequireNativeViewManager = jest.fn(() => 'NativeView');
+const mockRequireNativeView = jest.fn(() => 'NativeView');
 const mockFinishRestore = jest.fn();
 const mockPrepareUnmount = jest.fn();
 const mockStart = jest.fn(() => Promise.resolve());
 const mockStop = jest.fn(() => Promise.resolve());
 const mockLayoutEffects: { effect: () => (() => void) | void; deps: unknown[] }[] = [];
 
-jest.mock('expo-modules-core', () => ({
-  requireNativeViewManager: mockRequireNativeViewManager,
+jest.mock('expo', () => ({
+  requireNativeView: mockRequireNativeView,
   requireNativeModule: () => ({
     finishRestore: mockFinishRestore,
     prepareUnmount: mockPrepareUnmount,
@@ -17,7 +17,10 @@ jest.mock('expo-modules-core', () => ({
   }),
 }));
 
+const mockPlatform = { OS: 'ios' };
+
 jest.mock('react-native', () => ({
+  Platform: mockPlatform,
   View: 'View',
   StyleSheet: { create: (styles: unknown) => styles, absoluteFill: 'absoluteFill' },
 }));
@@ -39,6 +42,7 @@ jest.mock('react', () => ({
 beforeEach(() => {
   jest.resetModules();
   mockLayoutEffects.length = 0;
+  mockPlatform.OS = 'ios';
   mockPrepareUnmount.mockReset();
   mockPipState.mockReset().mockReturnValue({ isSupported: true, isPossible: true, isActive: false });
 });
@@ -138,6 +142,20 @@ describe('isolation of the native view', () => {
     expect(slot.type).toBe('View');
     expect(slot.props.collapsable).toBe(false);
     expect(slot.props.children.type).toBe('NativeView');
+  });
+});
+
+describe('other platforms', () => {
+  it('shows the children in place without the native view', async () => {
+    mockPlatform.OS = 'android';
+    mockRequireNativeView.mockClear();
+
+    const element = await render({ children: 'content', autoEnter: true });
+    const plain = (element.type as (props: unknown) => ReactElement)(element.props);
+
+    expect(mockRequireNativeView).not.toHaveBeenCalled();
+    expect(plain.type).toBe('View');
+    expect(plain.props.children).toBe('content');
   });
 });
 

@@ -6,8 +6,8 @@ import UIKit
 /// each child's parent (`RCTViewComponentView.mm`). Moving the children, or wrapping them in a subview,
 /// crashes in Debug on the first child unmount and silently empties the window in Release.
 public class ExpoPictureInPictureView: ExpoView {
-  /// The mounted host. Updated on every superview change, because Fabric's recycling pool keeps unmounted
-  /// views alive and a `weak` reference alone would never become `nil`.
+  /// The mounted host. Updated on every superview change, so that an unmounted view that is still
+  /// retained is never armed.
   static weak var current: ExpoPictureInPictureView?
 
   let onStart = EventDispatcher()
@@ -61,8 +61,7 @@ public class ExpoPictureInPictureView: ExpoView {
     PipProjection.shared.updateWindowRatio()
   }
 
-  /// Tracks the mounted host for both mounting and unmounting, Fabric recycling included. On a remount
-  /// the new host arrives before the old one leaves, hence the identity check.
+  /// Tracks the mounted host. The identity check covers a new host that mounts before the old one leaves.
   public override func willMove(toSuperview newSuperview: UIView?) {
     let name = { (view: UIView?) in view.map { String(describing: type(of: $0)) } ?? "nil" }
     PipTrace.shared.log("view/willMove/from=\(name(superview))/to=\(name(newSuperview))")

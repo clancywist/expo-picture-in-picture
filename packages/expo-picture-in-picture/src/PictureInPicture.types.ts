@@ -2,13 +2,13 @@ import type { ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 
 /**
- * - `unsupported-device`: permanent, for example on the simulator. Hide the feature.
+ * - `unsupported-device`: permanent, for example on the simulator or on Android. Hide the feature.
  * - `not-currently-possible`: may change, for example when no host is armed or it is off screen.
  */
 export type PipUnavailabilityReason = 'unsupported-device' | 'not-currently-possible';
 
 export type PipState = {
-  /** The device can show Picture in Picture. Always `false` on the simulator. */
+  /** The device can show Picture in Picture. Always `false` on the simulator, Android and web. */
   isSupported: boolean;
   /** iOS can open the window now. Stays `false` until the host is armed. */
   isPossible: boolean;
@@ -48,7 +48,7 @@ export type PictureInPictureProps = {
   style?: StyleProp<ViewStyle>;
   /** The window opened. */
   onStart?: () => void;
-  /** iOS closed the window. Not guaranteed after `PictureInPicture.stop()`; read `isActive` instead. */
+  /** iOS closed the window. Not called after `PictureInPicture.stop()`; read `isActive` instead. */
   onStop?: () => void;
   /**
    * iOS tried to open the window and failed. Not called when the host is unmounted, has no size or is

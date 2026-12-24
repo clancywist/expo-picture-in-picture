@@ -3,9 +3,16 @@ const mockRequireNativeModule = jest.fn(() => ({
   isPictureInPictureSupported: mockIsPictureInPictureSupported,
 }));
 
-jest.mock('expo-modules-core', () => ({ requireNativeModule: mockRequireNativeModule }));
+const mockPlatform = { OS: 'ios' };
 
-beforeEach(() => jest.resetModules());
+jest.mock('expo', () => ({ requireNativeModule: mockRequireNativeModule }));
+jest.mock('react-native', () => ({ Platform: mockPlatform }));
+
+beforeEach(() => {
+  jest.resetModules();
+  mockRequireNativeModule.mockClear();
+  mockPlatform.OS = 'ios';
+});
 
 // Must match `Name(...)` in the Swift module. A mismatch still builds and fails only on the device.
 describe('native module', () => {
@@ -20,6 +27,17 @@ describe('native module', () => {
     mockIsPictureInPictureSupported.mockReturnValue(true);
 
     expect(nativeModule.isPictureInPictureSupported()).toBe(true);
+  });
+
+  it.each(['android', 'web'])('is importable and unsupported on %s', async (os) => {
+    mockPlatform.OS = os;
+
+    const nativeModule = (await import('../src/ExpoPictureInPictureModule')).default;
+
+    expect(mockRequireNativeModule).not.toHaveBeenCalled();
+    expect(nativeModule.isPictureInPictureSupported()).toBe(false);
+    expect(nativeModule.getState()).toEqual({ isPossible: false, isActive: false });
+    await expect(nativeModule.start()).resolves.toBeUndefined();
   });
 
   // Expo Go, a missing prebuild and a missing `pod install` all fail with the same original error.
